@@ -119,7 +119,7 @@ jobs:
           - { name: win-arm64, rid: win-arm64, arch: arm64, os: win, runs-on: windows-latest }
           - { name: osx-arm64, rid: osx-arm64, arch: arm64, os: osx, runs-on: macos-latest }
           - { name: linux-x64, rid: linux-x64, arch: x64, os: linux, runs-on: ubuntu-latest, linuxarch: x86_64}
-          - { name: linux-arm64, rid: linux-arm64, arch: arm64, os: linux, runs-on: ubuntu-latest, linuxarch: aarch64}
+          - { name: linux-arm64, rid: linux-arm64, arch: arm64, os: linux, runs-on: ubuntu-26.04-arm, linuxarch: aarch64}
 
     steps:
       # Setup
@@ -158,44 +158,24 @@ jobs:
         run: dotnet msbuild OpenUtau -t:BundleApp -p:Configuration=Release -p:RuntimeIdentifier=${{ matrix.arch.rid }} -p:UseAppHost=true -p:SelfContained=true -p:OutputPath=../bin/${{ matrix.arch.name }}/
         if: ${{ matrix.arch.os == 'osx' }}
 
-      - name: Add Liquid Glass icon (macOS)
-        run: |
-          sudo xcode-select -s /Applications/Xcode_26.2.app
-          chmod +x .github/scripts/add-liquid-glass-icon.sh
-          .github/scripts/add-liquid-glass-icon.sh \
-            bin/${{ matrix.arch.name }}/publish/OpenUtau.app \
-            OpenUtau/Assets/OpenUtau.icon \
-            OpenUtau
-        if: ${{ matrix.arch.os == 'osx' }}
-
       - name: Write release channel info
         run: "@{Channel='${{ needs.next-version.outputs.channel }}'} | ConvertTo-Json > bin/${{ matrix.arch.name }}/prefs-default.json"
         shell: pwsh
 
-      # Create Zip
-      - name: DirectML
-        shell: cmd
-        run: |
-          curl -L https://www.nuget.org/api/v2/package/Microsoft.AI.DirectML/1.15.4 -o Microsoft.AI.DirectML.nupkg
-          mkdir Microsoft.AI.DirectML
-          tar -xf Microsoft.AI.DirectML.nupkg -C Microsoft.AI.DirectML
-          copy /y Microsoft.AI.DirectML\bin\${{ matrix.arch.arch }}-${{ matrix.arch.os }}\DirectML.dll bin\${{ matrix.arch.name }}\
-        if: ${{ matrix.arch.os == 'win' }}
-
       - name: Set executable permission
-        run: chmod +x bin/${{ matrix.arch.name }}/OpenUtau
+        run: chmod +x bin/${{ matrix.arch.name }}/DAWNOU
         if: ${{ matrix.arch.os == 'linux' }}
 
       - name: Zip
         run: |
           cd bin/${{ matrix.arch.name }}
-          7z a ../../OpenUtau-${{ matrix.arch.name }}.zip *
+          7z a ../../DAWNOU-${{ matrix.arch.name }}.zip *
         if: ${{ matrix.arch.os == 'win' }}
 
       - name: Tar.gz
         run: |
           cd bin/${{ matrix.arch.name }}
-          tar -czf ../../OpenUtau-${{ matrix.arch.name }}.tar.gz *
+          tar -czf ../../DAWNOU-${{ matrix.arch.name }}.tar.gz *
         if: ${{ matrix.arch.os == 'linux' }}
 
       # Create Installer
@@ -208,17 +188,17 @@ jobs:
         uses: joncloud/makensis-action@v4.1
         with:
           script-file: OpenUtau.nsi
-          arguments: "-DPRODUCT_VERSION=${{ needs.next-version.outputs.version }} -DARCH=${{ matrix.arch.arch }}"
+          arguments: "-DPRODUCT_VERSION=${{ needs.next-version.outputs.version }} -DARCH=${{ matrix.arch.arch }} -DBUILD_DIR=bin/${{ matrix.arch.name }} -DOUTPUT_NAME=DAWNOU-${{ matrix.arch.name }}.exe"
         if: ${{ matrix.arch.os == 'win' }}
 
       # Create Dmg
       - name: Create Dmg
         run: |
           npm install -g create-dmg
-          cp OpenUtau/Assets/OpenUtau.icns bin/${{ matrix.arch.name }}/publish/OpenUtau.app/Contents/Resources/
-          create-dmg bin/${{ matrix.arch.name }}/publish/OpenUtau.app || true
-          mv *.dmg OpenUtau-${{ matrix.arch.name }}.dmg
-          codesign -fvs - OpenUtau-${{ matrix.arch.name }}.dmg
+          cp OpenUtau/Assets/DAWNOU.icns bin/${{ matrix.arch.name }}/publish/DAWNOU.app/Contents/Resources/
+          create-dmg bin/${{ matrix.arch.name }}/publish/DAWNOU.app || true
+          mv *.dmg DAWNOU-${{ matrix.arch.name }}.dmg
+          codesign -fvs - DAWNOU-${{ matrix.arch.name }}.dmg
         if: ${{ matrix.arch.os == 'osx' }}
 
       # Create Appimage
@@ -226,20 +206,20 @@ jobs:
         uses: AnimMouse/setup-appimage@v1
         with:
           name: linuxdeploy
-          url: https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          url: https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-${{ matrix.arch.linuxarch }}.AppImage
         if: ${{ matrix.arch.os == 'linux' }}
 
       - name: Create appimage
         run: |
-          cp OpenUtau/Assets/OpenUtau.desktop bin/${{ matrix.arch.name }}
-          cp OpenUtau/Assets/OpenUtau.png bin/${{ matrix.arch.name }}
-          cp OpenUtau/Assets/OpenUtau.png bin/${{ matrix.arch.name }}/.DirIcon
+          cp OpenUtau/Assets/DAWNOU.desktop bin/${{ matrix.arch.name }}
+          cp OpenUtau/Assets/DAWNOU.png bin/${{ matrix.arch.name }}
+          cp OpenUtau/Assets/DAWNOU.png bin/${{ matrix.arch.name }}/.DirIcon
           cp OpenUtau/Assets/AppRun bin/${{ matrix.arch.name }}
           chmod 755 bin/${{ matrix.arch.name }}/AppRun
           ARCH=${{ matrix.arch.linuxarch }} linuxdeploy --appdir bin/${{ matrix.arch.name }} --output appimage
-          # linuxdeploy names the output by linux arch (OpenUtau-x86_64.AppImage);
+          # linuxdeploy names the output by linux arch (DAWNOU-x86_64.AppImage);
           # rename to the matrix name so artifact, file, and release all match.
-          mv OpenUtau-${{ matrix.arch.linuxarch }}.AppImage OpenUtau-${{ matrix.arch.name }}.AppImage
+          mv DAWNOU-${{ matrix.arch.linuxarch }}.AppImage DAWNOU-${{ matrix.arch.name }}.AppImage
         if: ${{ matrix.arch.os == 'linux' }}
 
       # Always upload so successful legs keep their artifacts even when the
@@ -248,32 +228,32 @@ jobs:
       # Upload Artifacts
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenUtau-${{ matrix.arch.name }}.tar.gz
-          path: OpenUtau-${{ matrix.arch.name }}.tar.gz
+          name: DAWNOU-${{ matrix.arch.name }}.tar.gz
+          path: DAWNOU-${{ matrix.arch.name }}.tar.gz
         if: ${{ matrix.arch.os == 'linux' }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenUtau-${{ matrix.arch.name }}.zip
-          path: OpenUtau-${{ matrix.arch.name }}.zip
+          name: DAWNOU-${{ matrix.arch.name }}.zip
+          path: DAWNOU-${{ matrix.arch.name }}.zip
         if: ${{ matrix.arch.os == 'win' }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenUtau-${{ matrix.arch.name }}.exe
-          path: OpenUtau-${{ matrix.arch.name }}.exe
+          name: DAWNOU-${{ matrix.arch.name }}.exe
+          path: DAWNOU-${{ matrix.arch.name }}.exe
         if: ${{ matrix.arch.os == 'win' }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenUtau-${{ matrix.arch.name }}.AppImage
-          path: OpenUtau-${{ matrix.arch.name }}.AppImage
+          name: DAWNOU-${{ matrix.arch.name }}.AppImage
+          path: DAWNOU-${{ matrix.arch.name }}.AppImage
         if: ${{ matrix.arch.os == 'linux' }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: OpenUtau-${{ matrix.arch.name }}.dmg
-          path: OpenUtau-${{ matrix.arch.name }}.dmg
+          name: DAWNOU-${{ matrix.arch.name }}.dmg
+          path: DAWNOU-${{ matrix.arch.name }}.dmg
         if: ${{ matrix.arch.os == 'osx' }}
 
   release:
@@ -288,44 +268,31 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-win-x64.zip
+          name: DAWNOU-win-x64.zip
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-win-x64.exe
+          name: DAWNOU-win-x64.exe
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-win-arm64.zip
+          name: DAWNOU-win-arm64.zip
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-win-arm64.exe
+          name: DAWNOU-win-arm64.exe
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-osx-arm64.dmg
+          name: DAWNOU-osx-arm64.dmg
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-linux-x64.tar.gz
+          name: DAWNOU-linux-x64.tar.gz
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-linux-x64.AppImage
+          name: DAWNOU-linux-x64.AppImage
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-linux-arm64.tar.gz
+          name: DAWNOU-linux-arm64.tar.gz
       - uses: actions/download-artifact@v4
         with:
-          name: OpenUtau-linux-arm64.AppImage
-
-      # Appcast
-      - name: Appcast
-        run: |
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-x64 -f=OpenUtau-win-x64.zip
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-x64-installer -f=OpenUtau-win-x64.exe
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-arm64 -f=OpenUtau-win-arm64.zip
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=windows -r=win-arm64-installer -f=OpenUtau-win-arm64.exe
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=macos -r=osx-arm64 -f=OpenUtau-osx-arm64.dmg
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=linux -r=linux-x64 -f=OpenUtau-linux-x64.tar.gz
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=linux -r=linux-arm64 -f=OpenUtau-linux-arm64.tar.gz
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=linux -r=linux-x64-appimage -f=OpenUtau-linux-x64.AppImage
-          python appcast.py -v=${{ needs.next-version.outputs.version }} --tag=${{ needs.next-version.outputs.tag }} -o=linux -r=linux-arm64-appimage -f=OpenUtau-linux-arm64.AppImage
+          name: DAWNOU-linux-arm64.AppImage
 
       # Release
       - name: Release
@@ -336,16 +303,15 @@ jobs:
           prerelease: ${{ needs.next-version.outputs.channel != 'stable' }}
           draft: ${{ needs.next-version.outputs.draft }}
           files: |
-            appcast.*.xml
-            OpenUtau-*.zip
-            OpenUtau-*.exe
-            OpenUtau-*.dmg
-            OpenUtau-*.tar.gz
-            OpenUtau-*.AppImage
+            DAWNOU-*.zip
+            DAWNOU-*.exe
+            DAWNOU-*.dmg
+            DAWNOU-*.tar.gz
+            DAWNOU-*.AppImage
           body: |
-            See [Getting Started](https://github.com/stakira/OpenUtau/wiki/Getting-Started) for how to use.
+            DAWNOU build.
 
-            If you encountered issues, see [FAQ](https://github.com/stakira/OpenUtau/wiki/FAQ)
+            If you encountered issues, open a local issue.
 
             ## macOS says "This app is damaged"
-            Open a terminal and run `xattr -rc /Applications/OpenUtau.app`. Try opening OpenUtau again.
+            Open a terminal and run `xattr -rc /Applications/DAWNOU.app`. Try opening DAWNOU again.

@@ -1,9 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 using PluginUI.Host;
 using PluginUI.Host.Vst2;
 using Serilog;
@@ -20,12 +19,6 @@ namespace OpenUtau.Core.Instruments {
         public bool IsOk => string.IsNullOrEmpty(Error);
     }
 
-    /// <summary>
-    /// Reads VST2 metadata without holding the plug-in open. Only .dll files in the
-    /// OpenDaw Instruments/VST folder are inspected; the system VST2 folder is not
-    /// scanned. The actual host and MIDI/audio processing lives in
-    /// <see cref="Vst2InstrumentHost"/> (PluginUI.Host, MIT).
-    /// </summary>
     public static class Vst2BundleInspector {
         private static readonly string[] InstrumentWords = {
             "Instrument", "Synth", "Sampler", "Piano", "Organ", "Drum", "Guitar", "Bass",
@@ -89,8 +82,6 @@ namespace OpenUtau.Core.Instruments {
     /// <summary>
     /// In-process VST2 instrument host. Notes are delivered as MIDI events at
     /// sample-accurate offsets inside 256-frame blocks; output is stereo float32.
-    /// VST2 is a channel-oriented MIDI format, so only notes and velocity are sent
-    /// (no per-note tuning, pitch curves or UTAU flags).
     /// </summary>
     public sealed class Vst2InstrumentHost : IDisposable {
         public const int BlockSize = 256;
@@ -124,7 +115,7 @@ namespace OpenUtau.Core.Instruments {
             Vst2Plugin? plugin = null;
             try {
                 Vst2BundleInspector.EnsureRegistered();
-                plugin = Vst2Hosting.Load(instrument.Path, "", "OpenDaw");
+                plugin = Vst2Hosting.Load(instrument.Path, "", "DAWNOU");
                 if (!plugin.IsInstrument) {
                     error = $"{info.Name} is a VST2 effect, not an instrument.";
                     plugin.Dispose();
@@ -148,40 +139,37 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
-        /// <summary>Renders the part to interleaved stereo float32 frames.</summary>
-        public bool Render(UProject project, UVoicePart part, out float[] pcm, out int frames, out double offsetMs) {
+        public bool Render(ProjectDoc doc, VoicePartDoc part, out float[] pcm, out int frames, out double offsetMs) {
             pcm = Array.Empty<float>();
             frames = 0;
             offsetMs = 0;
-            var notes = part.notes
-                .Where(n => n != null && n.duration > 0)
-                .OrderBy(n => n.position)
-                .ThenBy(n => n.tone)
+            var notes = part.Notes
+                .Where(n => n != null && n.Duration > 0)
+                .OrderBy(n => n.Position)
+                .ThenBy(n => n.Tone)
                 .ToList();
             if (notes.Count == 0) {
                 return false;
             }
-            var axis = project.timeAxis;
-            int minPos = notes.Min(n => n.position);
+            var axis = doc.TimeAxis;
+            int minPos = notes.Min(n => n.Position);
             int maxEnd = notes.Max(n => n.End);
-            double startMs = axis.TickPosToMsPos(part.position + minPos);
+            double startMs = axis.TickPosToMsPos(part.Position + minPos);
             int startSample = Math.Max(0, (int)Math.Floor(startMs * SampleRate / 1000.0));
             offsetMs = startSample * 1000.0 / SampleRate;
-            double endMs = axis.TickPosToMsPos(part.position + maxEnd);
+            double endMs = axis.TickPosToMsPos(part.Position + maxEnd);
             const double tailMs = 2200.0;
             int totalFrames = Math.Max(1, (int)Math.Ceiling((endMs - offsetMs + tailMs) * SampleRate / 1000.0));
             var raw = new float[totalFrames * 2];
 
-            // MIDI events with absolute sample positions. Note-offs sort before
-            // note-ons at the same sample so a repeated pitch can retrigger cleanly.
             var events = new List<(int sample, int order, byte status, byte data1, byte data2)>();
             foreach (var note in notes) {
-                double noteStartMs = axis.TickPosToMsPos(part.position + note.position);
-                double noteEndMs = axis.TickPosToMsPos(part.position + note.End);
+                double noteStartMs = axis.TickPosToMsPos(part.Position + note.Position);
+                double noteEndMs = axis.TickPosToMsPos(part.Position + note.End);
                 int onSample = Math.Max(0, (int)Math.Round((noteStartMs - offsetMs) * SampleRate / 1000.0));
                 int offSample = Math.Max(onSample + 1, (int)Math.Round((noteEndMs - offsetMs) * SampleRate / 1000.0));
-                int pitch = Math.Clamp(note.tone, 0, 127);
-                int vel = Math.Clamp((int)Math.Round(NoteExpression(note, "vel") ?? 100f), 1, 127);
+                int pitch = Math.Clamp(note.Tone, 0, 127);
+                int vel = Math.Clamp(note.Velocity, 1, 127);
                 events.Add((onSample, 1, (byte)0x90, (byte)pitch, (byte)vel));
                 events.Add((offSample, 0, (byte)0x80, (byte)pitch, (byte)0));
             }
@@ -217,7 +205,6 @@ namespace OpenUtau.Core.Instruments {
                 }
             }
 
-            // Trim trailing silence, keeping 50 ms of tail.
             int lastFrame = totalFrames;
             while (lastFrame > 0) {
                 int i = (lastFrame - 1) * 2;
@@ -232,74 +219,9 @@ namespace OpenUtau.Core.Instruments {
             }
             var result = new float[lastFrame * 2];
             Array.Copy(raw, result, result.Length);
-            ApplyDynamics(part, axis, offsetMs, lastFrame, result);
             pcm = result;
             frames = lastFrame;
             return true;
-        }
-
-        private static float? NoteExpression(UNote note, string abbr) {
-            foreach (var exp in note.phonemeExpressions) {
-                if ((exp.descriptor?.abbr == abbr || exp.abbr == abbr) && (exp.index ?? 0) == 0) {
-                    return exp.value;
-                }
-            }
-            return null;
-        }
-
-        /// <summary>DYN shapes the already mixed output in dB like it does for VST3.</summary>
-        private static void ApplyDynamics(UVoicePart part, TimeAxis axis, double offsetMs, int frames, float[] stereo) {
-            UCurve? dyn = part.curves.FirstOrDefault(c => c != null && c.abbr == Format.Ustx.DYN && c.xs.Count > 0);
-            if (dyn == null || frames == 0) {
-                return;
-            }
-            int lastValue = int.MinValue;
-            double gain = 1.0;
-            for (int frame = 0; frame < frames; ++frame) {
-                double ms = offsetMs + frame * 1000.0 / SampleRate;
-                int localTick = axis.MsPosToTickPos(ms) - part.position;
-                int value = dyn.Sample(localTick);
-                if (value != lastValue) {
-                    lastValue = value;
-                    double db = Math.Clamp(value / 10.0, -40.0, 14.0);
-                    gain = Math.Pow(10.0, db / 20.0);
-                }
-                stereo[frame * 2] *= (float)gain;
-                stereo[frame * 2 + 1] *= (float)gain;
-            }
-        }
-
-        /// <summary>Lists the VST2 plug-in's native parameters (normalized 0..1).</summary>
-        public List<InstrumentParameterInfo> GetParameters() {
-            var list = new List<InstrumentParameterInfo>();
-            foreach (var p in plugin.Parameters) {
-                string title = (p.Title ?? string.Empty).Trim();
-                string shortTitle = (p.ShortTitle ?? string.Empty).Trim();
-                string name = title.Length > 0 ? title : shortTitle.Length > 0 ? shortTitle : $"Parameter {p.Id}";
-                list.Add(new InstrumentParameterInfo {
-                    Id = p.Id.ToString(CultureInfo.InvariantCulture),
-                    NumericId = p.Id,
-                    Name = name,
-                    Units = (p.Units ?? string.Empty).Trim(),
-                    DefaultValue = Math.Clamp(p.DefaultValue, 0.0, 1.0),
-                    StepCount = Math.Max(0, p.StepCount),
-                    IsAutomatable = true,
-                });
-            }
-            return list;
-        }
-
-        /// <summary>Applies stored normalized parameter values before processing.</summary>
-        public void SetParameters(IReadOnlyDictionary<string, double>? values) {
-            if (values == null || values.Count == 0) {
-                return;
-            }
-            foreach (var kv in values) {
-                if (!uint.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out uint id)) {
-                    continue;
-                }
-                plugin.SetParameter(id, Math.Clamp(kv.Value, 0.0, 1.0));
-            }
         }
 
         public void Dispose() {
@@ -315,72 +237,39 @@ namespace OpenUtau.Core.Instruments {
         }
     }
 
-    /// <summary>Renderer facade for VST2 instrument tracks.</summary>
+    /// <summary>Renderer facade for tracks whose sound source is a VST2 plug-in.</summary>
     public static class Vst2InstrumentRenderer {
-        // VST2 modules are loaded in-process; serializing host work avoids
-        // overlapping pre-render/playback requests touching module globals.
         private static readonly object HostLock = new object();
 
-        public static bool TryEstimate(UProject project, UTrack track, UVoicePart part, out double offsetMs, out double estimatedLengthMs) {
+        public static bool TryEstimate(ProjectDoc doc, TrackDoc track, VoicePartDoc part, out double offsetMs, out double estimatedLengthMs) {
             offsetMs = 0;
             estimatedLengthMs = 0;
-            UNote? first = null;
-            UNote? last = null;
-            foreach (var note in part.notes) {
-                if (note == null || note.duration <= 0) {
+            NoteDoc? first = null;
+            NoteDoc? last = null;
+            foreach (var note in part.Notes) {
+                if (note == null || note.Duration <= 0) {
                     continue;
                 }
-                if (first == null || note.position < first.position || (note.position == first.position && note.tone < first.tone)) {
+                if (first == null || note.Position < first.Position || (note.Position == first.Position && note.Tone < first.Tone)) {
                     first = note;
                 }
-                if (last == null || note.End > last.End || (note.End == last.End && note.tone > last.tone)) {
+                if (last == null || note.End > last.End || (note.End == last.End && note.Tone > last.Tone)) {
                     last = note;
                 }
             }
             if (first == null || last == null) {
                 return false;
             }
-            var axis = project.timeAxis;
-            double startMs = axis.TickPosToMsPos(part.position + first.position);
+            var axis = doc.TimeAxis;
+            double startMs = axis.TickPosToMsPos(part.Position + first.Position);
             int startSample = Math.Max(0, (int)Math.Floor(startMs * InstrumentRenderer.SampleRate / 1000.0));
             offsetMs = startSample * 1000.0 / InstrumentRenderer.SampleRate;
-            double endMs = axis.TickPosToMsPos(part.position + last.End);
+            double endMs = axis.TickPosToMsPos(part.Position + last.End);
             estimatedLengthMs = Math.Max(1.0, endMs - offsetMs + 2400.0);
             return true;
         }
 
-        /// <summary>Enumerates the plug-in's native parameters for the properties dialog.</summary>
-        public static InstrumentParameterSnapshot DescribeParameters(UInstrument instrument) {
-            lock (HostLock) {
-                var host = Vst2InstrumentHost.TryCreate(instrument, out string error);
-                if (host == null) {
-                    return new InstrumentParameterSnapshot {
-                        SupportsNativeParameters = false,
-                        Status = $"VST2 parameters unavailable: {error}",
-                    };
-                }
-                try {
-                    var parameters = host.GetParameters();
-                    return new InstrumentParameterSnapshot {
-                        Parameters = parameters,
-                        SupportsNativeParameters = parameters.Count > 0,
-                        Status = parameters.Count > 0
-                            ? $"VST2 native parameters ({parameters.Count}) — edits are saved with the project and applied on render."
-                            : "This VST2 plug-in exposes no editable parameters.",
-                    };
-                } catch (Exception e) {
-                    Log.Warning(e, "Could not read VST2 parameters for {Instrument}", instrument.Name);
-                    return new InstrumentParameterSnapshot {
-                        SupportsNativeParameters = false,
-                        Status = $"VST2 parameters unavailable: {e.Message}",
-                    };
-                } finally {
-                    host.Dispose();
-                }
-            }
-        }
-
-        public static bool TryRenderPart(UProject project, UTrack track, UVoicePart part, UInstrument instrument, out InstrumentPartAudio audio) {
+        public static bool TryRenderPart(ProjectDoc doc, TrackDoc track, VoicePartDoc part, UInstrument instrument, out InstrumentPartAudio audio) {
             audio = new InstrumentPartAudio();
             lock (HostLock) {
                 var host = Vst2InstrumentHost.TryCreate(instrument, out string error);
@@ -389,8 +278,7 @@ namespace OpenUtau.Core.Instruments {
                     return false;
                 }
                 try {
-                    host.SetParameters(track.InstrumentParams);
-                    if (!host.Render(project, part, out var pcm, out int frames, out double offsetMs)) {
+                    if (!host.Render(doc, part, out var pcm, out int frames, out double offsetMs)) {
                         return false;
                     }
                     audio = new InstrumentPartAudio {

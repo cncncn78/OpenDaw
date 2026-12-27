@@ -1,4 +1,4 @@
-using Avalonia;
+﻿using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using OpenUtau.App.ViewModels;
@@ -64,16 +64,8 @@ namespace OpenUtau.App.Controls {
             Canvas.SetTop(this, Offset.Y + TrackNo * trackHeight);
         }
 
-        private void AudioButtonClicked(object sender, RoutedEventArgs e) {
-            (DataContext as TracksViewModel)?.AddTrack(Core.Ustx.UTrackType.Audio);
-        }
-
-        private void VocalButtonClicked(object sender, RoutedEventArgs e) {
-            (DataContext as TracksViewModel)?.AddTrack(Core.Ustx.UTrackType.Vocal);
-        }
-
-        private void InstrumentButtonClicked(object sender, RoutedEventArgs e) {
-            (DataContext as TracksViewModel)?.AddTrack(Core.Ustx.UTrackType.Instrument);
+        private void ButtonClicked(object sender, RoutedEventArgs e) {
+            (DataContext as TracksViewModel)?.AddTrack();
         }
     }
 }

@@ -1,25 +1,41 @@
-﻿using OpenUtau.Core.Ustx;
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using OpenUtau.Core.Doc;
 using Xunit;
-
 
 namespace OpenUtau.Core {
     public class TimeAxisTest {
-
         readonly ITestOutputHelper output;
         public TimeAxisTest(ITestOutputHelper output) {
             this.output = output;
         }
 
+        static TimeAxis Build(
+                int resolution,
+                IEnumerable<TimeSignaturePoint>? timeSignatures = null,
+                IEnumerable<TempoPoint>? tempos = null) {
+            var axis = new TimeAxis();
+            axis.BuildSegments(
+                resolution,
+                (timeSignatures ?? new[] { new TimeSignaturePoint(0, 4, 4) }).ToImmutableArray(),
+                (tempos ?? new[] { new TempoPoint(0, 120) }).ToImmutableArray());
+            return axis;
+        }
+
         [Fact]
         public void ConvertMsTest() {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            project.timeSignatures.Add(new UTimeSignature(5, 3, 8));
-            project.timeSignatures.Add(new UTimeSignature(11, 4, 4));
-            project.tempos.Add(new UTempo(4800, 75));
-            project.tempos.Add(new UTempo(9600, 90));
-            project.tempos.Add(new UTempo(18000, 60));
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480,
+                new[] {
+                    new TimeSignaturePoint(0, 4, 4),
+                    new TimeSignaturePoint(5, 3, 8),
+                    new TimeSignaturePoint(11, 4, 4),
+                },
+                new[] {
+                    new TempoPoint(0, 120),
+                    new TempoPoint(4800, 75),
+                    new TempoPoint(9600, 90),
+                    new TempoPoint(18000, 60),
+                });
 
             Assert.Equal(0, timeAxis.TickPosToMsPos(0));
             Assert.Equal(2500, timeAxis.TickPosToMsPos(2400), 6);
@@ -38,14 +54,18 @@ namespace OpenUtau.Core {
 
         [Fact]
         public void ConvertBarBeatTest() {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            project.timeSignatures.Add(new UTimeSignature(5, 3, 8));
-            project.timeSignatures.Add(new UTimeSignature(11, 4, 4));
-            project.tempos.Add(new UTempo(4800, 75));
-            project.tempos.Add(new UTempo(9600, 90));
-            project.tempos.Add(new UTempo(18000, 60));
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480,
+                new[] {
+                    new TimeSignaturePoint(0, 4, 4),
+                    new TimeSignaturePoint(5, 3, 8),
+                    new TimeSignaturePoint(11, 4, 4),
+                },
+                new[] {
+                    new TempoPoint(0, 120),
+                    new TempoPoint(4800, 75),
+                    new TempoPoint(9600, 90),
+                    new TempoPoint(18000, 60),
+                });
 
             Assert.Equal(0, timeAxis.BarBeatToTickPos(0, 0));
             Assert.Equal(1440, timeAxis.BarBeatToTickPos(0, 3));
@@ -106,10 +126,7 @@ namespace OpenUtau.Core {
         [InlineData(double.NaN)]
         [InlineData(double.PositiveInfinity)]
         public void InvalidFirstTempoTest(double bpm) {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            project.tempos[0].bpm = bpm;
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480, tempos: new[] { new TempoPoint(0, bpm) });
 
             // Falls back to the default tempo instead of producing NaN or infinity.
             Assert.Equal(120, timeAxis.GetBpmAtTick(0));
@@ -122,14 +139,14 @@ namespace OpenUtau.Core {
         [InlineData(double.NaN)]
         [InlineData(double.PositiveInfinity)]
         public void InvalidLaterTempoTest(double bpm) {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            project.tempos.Add(new UTempo(4800, bpm));
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480, tempos: new[] {
+                new TempoPoint(0, 120),
+                new TempoPoint(4800, bpm),
+            });
 
             // An unusable tempo inherits the previous one. Without this, msPos of
             // every following segment becomes NaN or infinity, and any ms value
-            // derived from it kills the render thread on lookup.
+            // derived from it causes a lookup failure.
             Assert.Equal(120, timeAxis.GetBpmAtTick(4800));
             Assert.Equal(10000, timeAxis.TickPosToMsPos(9600), 6);
             Assert.Equal(9600, timeAxis.MsPosToTickPos(10000));
@@ -137,10 +154,7 @@ namespace OpenUtau.Core {
 
         [Fact]
         public void NoTemposTest() {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            project.tempos.Clear();
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480, tempos: System.Array.Empty<TempoPoint>());
 
             Assert.Equal(120, timeAxis.GetBpmAtTick(0));
             Assert.Equal(500, timeAxis.TickPosToMsPos(480), 6);
@@ -148,10 +162,7 @@ namespace OpenUtau.Core {
 
         [Fact]
         public void NoTimeSignaturesTest() {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            project.timeSignatures.Clear();
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480, timeSignatures: System.Array.Empty<TimeSignaturePoint>());
 
             Assert.Equal(120, timeAxis.GetBpmAtTick(0));
             Assert.Equal(1920, timeAxis.BarBeatToTickPos(1, 0));
@@ -166,10 +177,9 @@ namespace OpenUtau.Core {
         [InlineData(4)]
         [InlineData(-1)]
         public void InvalidBeatUnitTest(int beatUnit) {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            project.timeSignatures[0].beatUnit = beatUnit;
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480, timeSignatures: new[] {
+                new TimeSignaturePoint(0, 4, beatUnit),
+            });
 
             // A non-positive beat unit used to divide by zero while building.
             Assert.Equal(1920, timeAxis.BarBeatToTickPos(1, 0));
@@ -180,12 +190,10 @@ namespace OpenUtau.Core {
         [InlineData(double.PositiveInfinity)]
         [InlineData(double.NegativeInfinity)]
         public void NonFiniteLookupTest(double value) {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480);
 
-            // Callers on the render thread pass values derived from phoneme
-            // envelopes, which can go non-finite. These must not throw.
+            // Callers pass values derived from the current timing context.
+            // These must not throw.
             var tickPos = timeAxis.MsPosToTickPos(value);
             Assert.InRange(tickPos, int.MinValue, int.MaxValue);
             timeAxis.MsPosToNonExactTickPos(value);
@@ -194,24 +202,22 @@ namespace OpenUtau.Core {
 
         [Fact]
         public void TemposBetweenTicksBeforeFirstSegmentTest() {
-            var timeAxis = new TimeAxis();
-            var project = new UProject();
-            timeAxis.BuildSegments(project);
+            var timeAxis = Build(480);
 
             var tempos = timeAxis.TemposBetweenTicks(-10, 0);
             Assert.Single(tempos);
-            Assert.Equal(-10, tempos[0].position);
-            Assert.Equal(120, tempos[0].bpm);
+            Assert.Equal(-10, tempos[0].Position);
+            Assert.Equal(120, tempos[0].Bpm);
 
             tempos = timeAxis.TemposBetweenTicks(-100, -50);
             Assert.Single(tempos);
-            Assert.Equal(-100, tempos[0].position);
-            Assert.Equal(120, tempos[0].bpm);
+            Assert.Equal(-100, tempos[0].Position);
+            Assert.Equal(120, tempos[0].Bpm);
 
             tempos = timeAxis.TemposBetweenTicks(-10, 5);
             Assert.Single(tempos);
-            Assert.Equal(0, tempos[0].position);
-            Assert.Equal(120, tempos[0].bpm);
+            Assert.Equal(0, tempos[0].Position);
+            Assert.Equal(120, tempos[0].Bpm);
         }
     }
 }

@@ -330,14 +330,15 @@ ASALocalRun/
 # MFractors (Xamarin productivity tool) working folder 
 .mfractor/
 
-# Test usts
-OpenUtau.Test/Usts/*
-
 .DS_Store
 *.dmg
 *.exe
-appcast.*.xml
 *.tar.gz
 .vscode/
-Microsoft.AI.DirectML
 tmp/
+
+# local dev/runtime state
+.home/
+.run/
+.nuget/
+.build-native/

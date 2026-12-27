@@ -18,6 +18,7 @@ namespace OpenUtau.App {
         public static IBrush NeutralAccentBrush = Brushes.Gray;
         public static IBrush NeutralAccentBrushSemi = Brushes.Gray;
         public static IPen NeutralAccentPen = new Pen(Brushes.Black);
+        public static IPen NeutralAccentPenThickness3 = new Pen(Brushes.Black, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         public static IPen NeutralAccentPenSemi = new Pen(Brushes.Black);
         public static IBrush AccentBrush1 = Brushes.White;
         public static IPen AccentPen1 = new Pen(Brushes.White);
@@ -38,23 +39,18 @@ namespace OpenUtau.App {
         public static IBrush TickLineBrushLow = Brushes.Black;
         public static IBrush BarNumberBrush = Brushes.Black;
         public static IPen BarNumberPen = new Pen(Brushes.White);
-        public static IBrush FinalPitchBrush = Brushes.Gray;
-        public static IPen FinalPitchPen = new Pen(Brushes.Gray);
-        public static IBrush RealCurveFillBrush = Brushes.Gray;
-        public static IBrush RealCurveStrokeBrush = Brushes.Gray;
-        public static IPen RealCurvePen = new Pen(Brushes.Gray, 1D, DashStyle.Dash);
         public static IBrush WhiteKeyBrush = Brushes.White;
         public static IBrush WhiteKeyNameBrush = Brushes.Black;
         public static IBrush CenterKeyBrush = Brushes.White;
         public static IBrush CenterKeyNameBrush = Brushes.Black;
         public static IBrush BlackKeyBrush = Brushes.Black;
         public static IBrush BlackKeyNameBrush = Brushes.White;
-        public static IBrush ExpBrush = Brushes.White;
-        public static IBrush ExpNameBrush = Brushes.Black;
-        public static IBrush ExpShadowBrush = Brushes.Gray;
-        public static IBrush ExpShadowNameBrush = Brushes.White;
-        public static IBrush ExpActiveBrush = Brushes.Black;
-        public static IBrush ExpActiveNameBrush = Brushes.White;
+        public static IBrush NoteParameterBrush = Brushes.White;
+        public static IBrush NoteParameterNameBrush = Brushes.Black;
+        public static IBrush NoteParameterShadowBrush = Brushes.Gray;
+        public static IBrush NoteParameterShadowNameBrush = Brushes.White;
+        public static IBrush NoteParameterActiveBrush = Brushes.Black;
+        public static IBrush NoteParameterActiveNameBrush = Brushes.White;
 
         public static List<TrackColor> TrackColors = new List<TrackColor>(){
                 new TrackColor("Pink", "#F06292", "#EC407A", "#F48FB1", "#FAC7D8"),
@@ -103,7 +99,8 @@ namespace OpenUtau.App {
             }
             if (resDict.TryGetResource("NeutralAccentBrush", themeVariant, out outVar)) {
                 NeutralAccentBrush = (IBrush)outVar!;
-                NeutralAccentPen = new Pen(NeutralAccentBrush, 1);
+                NeutralAccentPen = new Pen(NeutralAccentBrush, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                NeutralAccentPenThickness3 = new Pen(NeutralAccentBrush, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("NeutralAccentBrushSemi", themeVariant, out outVar)) {
                 NeutralAccentBrushSemi = (IBrush)outVar!;
@@ -111,28 +108,28 @@ namespace OpenUtau.App {
             }
             if (resDict.TryGetResource("AccentBrush1", themeVariant, out outVar)) {
                 AccentBrush1 = (IBrush)outVar!;
-                AccentPen1 = new Pen(AccentBrush1);
-                AccentPen1Thickness2 = new Pen(AccentBrush1, 2);
-                AccentPen1Thickness3 = new Pen(AccentBrush1, 3);
-                AccentPen1Thickness4 = new Pen(AccentBrush1, 4);
+                AccentPen1 = new Pen(AccentBrush1, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen1Thickness2 = new Pen(AccentBrush1, 2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen1Thickness3 = new Pen(AccentBrush1, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen1Thickness4 = new Pen(AccentBrush1, 4, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("AccentBrush1Semi", themeVariant, out outVar)) {
                 AccentBrush1Semi = (IBrush)outVar!;
             }
             if (resDict.TryGetResource("AccentBrush2", themeVariant, out outVar)) {
                 AccentBrush2 = (IBrush)outVar!;
-                AccentPen2 = new Pen(AccentBrush2, 1);
-                AccentPen2Thickness2 = new Pen(AccentBrush2, 2);
-                AccentPen2Thickness3 = new Pen(AccentBrush2, 3);
-                AccentPen2Thickness4 = new Pen(AccentBrush2, 4);
+                AccentPen2 = new Pen(AccentBrush2, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen2Thickness2 = new Pen(AccentBrush2, 2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen2Thickness3 = new Pen(AccentBrush2, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen2Thickness4 = new Pen(AccentBrush2, 4, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("AccentBrush2Semi", themeVariant, out outVar)) {
                 AccentBrush2Semi = (IBrush)outVar!;
             }
             if (resDict.TryGetResource("AccentBrush3", themeVariant, out outVar)) {
                 AccentBrush3 = (IBrush)outVar!;
-                AccentPen3 = new Pen(AccentBrush3, 1);
-                AccentPen3Thick = new Pen(AccentBrush3, 3);
+                AccentPen3 = new Pen(AccentBrush3, 1, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                AccentPen3Thick = new Pen(AccentBrush3, 3, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             }
             if (resDict.TryGetResource("AccentBrush3Semi", themeVariant, out outVar)) {
                 AccentBrush3Semi = (IBrush)outVar!;
@@ -143,17 +140,6 @@ namespace OpenUtau.App {
             if (resDict.TryGetResource("BarNumberBrush", themeVariant, out outVar)) {
                 BarNumberBrush = (IBrush)outVar!;
                 BarNumberPen = new Pen(BarNumberBrush, 1);
-            }
-            if (resDict.TryGetResource("FinalPitchBrush", themeVariant, out outVar)) {
-                FinalPitchBrush = (IBrush)outVar!;
-                FinalPitchPen = new Pen(FinalPitchBrush, 1);
-            }
-            if (resDict.TryGetResource("RealCurveFillBrush", themeVariant, out outVar)) {
-                RealCurveFillBrush = (IBrush)outVar!;
-            }
-            if (resDict.TryGetResource("RealCurveStrokeBrush", themeVariant, out outVar)) {
-                RealCurveStrokeBrush = (IBrush)outVar!;
-                RealCurvePen = new Pen(RealCurveStrokeBrush, 2, DashStyle.Dash);
             }
             SetKeyboardBrush();
             TextLayoutCache.Clear();
@@ -204,12 +190,12 @@ namespace OpenUtau.App {
                     if (resDict.TryGetResource("BlackKeyNameBrush", themeVariant, out outVar)) {
                         BlackKeyNameBrush = (IBrush)outVar!;
                     }
-                    ExpBrush = BlackKeyBrush;
-                    ExpNameBrush = BlackKeyNameBrush;
-                    ExpActiveBrush = WhiteKeyBrush;
-                    ExpActiveNameBrush = WhiteKeyNameBrush;
-                    ExpShadowBrush = CenterKeyBrush;
-                    ExpShadowNameBrush = CenterKeyNameBrush;
+                    NoteParameterBrush = BlackKeyBrush;
+                    NoteParameterNameBrush = BlackKeyNameBrush;
+                    NoteParameterActiveBrush = WhiteKeyBrush;
+                    NoteParameterActiveNameBrush = WhiteKeyNameBrush;
+                    NoteParameterShadowBrush = CenterKeyBrush;
+                    NoteParameterShadowNameBrush = CenterKeyNameBrush;
                 } else { // LightMode
                     if (resDict.TryGetResource("SelectedTrackAccentBrush", themeVariant, out outVar)) {
                         CenterKeyNameBrush = (IBrush)outVar!;
@@ -225,12 +211,12 @@ namespace OpenUtau.App {
                     if (resDict.TryGetResource("BlackKeyNameBrush", themeVariant, out outVar)) {
                         BlackKeyNameBrush = (IBrush)outVar!;
                     }
-                    ExpBrush = WhiteKeyBrush;
-                    ExpNameBrush = WhiteKeyNameBrush;
-                    ExpActiveBrush = BlackKeyBrush;
-                    ExpActiveNameBrush = BlackKeyNameBrush;
-                    ExpShadowBrush = CenterKeyBrush;
-                    ExpShadowNameBrush = CenterKeyNameBrush;
+                    NoteParameterBrush = WhiteKeyBrush;
+                    NoteParameterNameBrush = WhiteKeyNameBrush;
+                    NoteParameterActiveBrush = BlackKeyBrush;
+                    NoteParameterActiveNameBrush = BlackKeyNameBrush;
+                    NoteParameterShadowBrush = CenterKeyBrush;
+                    NoteParameterShadowNameBrush = CenterKeyNameBrush;
                 }
             } else { // DefColor
                 if (resDict.TryGetResource("WhiteKeyBrush", themeVariant, out outVar)) {
@@ -252,19 +238,19 @@ namespace OpenUtau.App {
                     BlackKeyNameBrush = (IBrush)outVar!;
                 }
                 if (!IsDarkMode) {
-                    ExpBrush = WhiteKeyBrush;
-                    ExpNameBrush = WhiteKeyNameBrush;
-                    ExpActiveBrush = BlackKeyBrush;
-                    ExpActiveNameBrush = BlackKeyNameBrush;
-                    ExpShadowBrush = CenterKeyBrush;
-                    ExpShadowNameBrush = CenterKeyNameBrush;
+                    NoteParameterBrush = WhiteKeyBrush;
+                    NoteParameterNameBrush = WhiteKeyNameBrush;
+                    NoteParameterActiveBrush = BlackKeyBrush;
+                    NoteParameterActiveNameBrush = BlackKeyNameBrush;
+                    NoteParameterShadowBrush = CenterKeyBrush;
+                    NoteParameterShadowNameBrush = CenterKeyNameBrush;
                 } else {
-                    ExpBrush = BlackKeyBrush;
-                    ExpNameBrush = BlackKeyNameBrush;
-                    ExpActiveBrush = WhiteKeyBrush;
-                    ExpActiveNameBrush = WhiteKeyNameBrush;
-                    ExpShadowBrush = CenterKeyBrush;
-                    ExpShadowNameBrush = CenterKeyNameBrush;
+                    NoteParameterBrush = BlackKeyBrush;
+                    NoteParameterNameBrush = BlackKeyNameBrush;
+                    NoteParameterActiveBrush = WhiteKeyBrush;
+                    NoteParameterActiveNameBrush = WhiteKeyNameBrush;
+                    NoteParameterShadowBrush = CenterKeyBrush;
+                    NoteParameterShadowNameBrush = CenterKeyNameBrush;
                 }
             }
         }

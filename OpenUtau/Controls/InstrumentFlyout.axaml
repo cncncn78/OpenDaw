@@ -3,13 +3,13 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="using:OpenUtau.App.ViewModels"
-             mc:Ignorable="d" d:DesignWidth="650" d:DesignHeight="420"
+             mc:Ignorable="d" d:DesignWidth="620" d:DesignHeight="400"
              x:Class="OpenUtau.App.Controls.InstrumentFlyout"
-             x:DataType="vm:InstrumentFlyoutViewModel" Width="650">
+             x:DataType="vm:InstrumentFlyoutViewModel" Width="620">
   <UserControl.Styles>
     <Style Selector="Button.tile">
-      <Setter Property="Width" Value="202"/>
-      <Setter Property="Height" Value="48"/>
+      <Setter Property="Width" Value="192"/>
+      <Setter Property="Height" Value="46"/>
       <Setter Property="Padding" Value="3"/>
       <Setter Property="Margin" Value="2"/>
       <Setter Property="CornerRadius" Value="3"/>
@@ -34,7 +34,7 @@
     </Style>
     <Style Selector="Border.badge">
       <Setter Property="Width" Value="38"/>
-      <Setter Property="Height" Value="36"/>
+      <Setter Property="Height" Value="34"/>
       <Setter Property="CornerRadius" Value="3"/>
       <Setter Property="Background" Value="{DynamicResource NeutralAccentBrushSemi}"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
@@ -62,26 +62,21 @@
     </Style>
   </UserControl.Styles>
   <DockPanel>
-    <!-- Search and source-type filter -->
-    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,6,158" Margin="0,0,0,4">
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,6,150" Margin="0,0,0,4">
       <TextBox Name="SearchBox" Grid.Column="0" Height="26" Padding="5,4"
                Text="{Binding SearchText}" PlaceholderText="Search instruments..."
                KeyDown="SearchBoxKeyDown"/>
       <ComboBox Grid.Column="2" Height="26" HorizontalAlignment="Stretch"
-                ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}"
-                ToolTip.Tip="Filter by sound source type"/>
+                ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}"/>
     </Grid>
     <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Margin="0,5,0,0" Padding="0,5,0,0"
             BorderBrush="{DynamicResource NeutralAccentBrushSemi}">
       <Grid ColumnDefinitions="Auto,6,Auto,6,Auto,*,Auto">
-        <Button Classes="footer" Grid.Column="0" Content="Rescan" Click="RescanClicked"
-                ToolTip.Tip="Scan the OpenDaw Instruments folder again"/>
-        <Button Classes="footer" Grid.Column="2" Content="Instruments folder" Click="OpenFolderClicked"
-                ToolTip.Tip="Open OpenDaw/Instruments (VST3, VST and SoundFonts)"/>
-        <Button Classes="footer" Grid.Column="4" Content="Install..." Click="InstallClicked"
-                ToolTip.Tip="Copy files from a folder into OpenDaw/Instruments: .vst3 bundles, 64-bit VST2 .dll instruments, .sf2 SoundFont banks"/>
+        <Button Classes="footer" Grid.Column="0" Content="Rescan" Click="RescanClicked"/>
+        <Button Classes="footer" Grid.Column="2" Content="Instruments folder" Click="OpenFolderClicked"/>
+        <Button Classes="footer" Grid.Column="4" Content="Install..." Click="InstallClicked"/>
         <TextBlock Grid.Column="6" VerticalAlignment="Center" FontSize="10" Opacity="0.65"
-                   Text="VST3 · VST2 · SF2 hosted" TextTrimming="CharacterEllipsis"/>
+                   Text="VST3 · VST2 · SF2 · Built-in"/>
       </Grid>
     </Border>
     <Border DockPanel.Dock="Bottom" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -90,10 +85,10 @@
     </Border>
     <Panel>
       <TextBlock IsVisible="{Binding IsEmpty}" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Center"
-                 Text="No instruments found. Use Rescan plug-ins."/>
+                 Text="No instruments found. Use Rescan."/>
       <TextBlock IsVisible="{Binding NoMatch}" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Center"
                  Text="No instrument matches this search or source filter."/>
-      <ScrollViewer Name="TileScroller" MaxHeight="310" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+      <ScrollViewer Name="TileScroller" MaxHeight="300" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                     IsVisible="{Binding !IsEmpty}">
         <ItemsControl ItemsSource="{Binding Tiles}">
           <ItemsControl.ItemsPanel>

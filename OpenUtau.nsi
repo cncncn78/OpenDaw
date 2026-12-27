@@ -3,18 +3,25 @@
 ManifestDPIAware true
 
 ; HM NIS Edit Wizard helper defines
-!define PRODUCT_NAME "OpenUtau"
-!define PRODUCT_PUBLISHER "stakira"
-!define PRODUCT_WEB_SITE "https://www.openutau.com"
+!define PRODUCT_NAME "DAWNOU"
+!define PRODUCT_PUBLISHER "DAWNOU"
+!define PRODUCT_WEB_SITE "https://dawnou.local"
 !define PRODUCT_UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 !define PRODUCT_UNINST_ROOT_KEY "HKLM"
+
+!ifndef BUILD_DIR
+  !define BUILD_DIR "bin\win-${ARCH}"
+!endif
+!ifndef OUTPUT_NAME
+  !define OUTPUT_NAME "DAWNOU-win-${ARCH}.exe"
+!endif
 
 ; MUI 1.8 compatible ------
 !include "MUI2.nsh"
 
 ; MUI Settings
 !define MUI_ABORTWARNING
-!define MUI_ICON "OpenUtau\Assets\open-utau.ico"
+!define MUI_ICON "OpenUtau\Assets\DAWNOU.ico"
 !define MUI_UNICON "${NSISDIR}\Contrib\Graphics\Icons\modern-uninstall.ico"
 
 ; Language Selection Dialog Settings
@@ -29,7 +36,7 @@ ManifestDPIAware true
 ; Instfiles page
 !insertmacro MUI_PAGE_INSTFILES
 ; Finish page
-!define MUI_FINISHPAGE_RUN "$INSTDIR\OpenUtau.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\DAWNOU.exe"
 !insertmacro MUI_PAGE_FINISH
 
 ; Uninstaller pages
@@ -47,8 +54,8 @@ ManifestDPIAware true
 ; MUI end ------
 
 Name "${PRODUCT_NAME} ${PRODUCT_VERSION}"
-OutFile "OpenUtau-win-${ARCH}.exe"
-InstallDir "$PROGRAMFILES64\OpenUtau"
+OutFile "${OUTPUT_NAME}"
+InstallDir "$PROGRAMFILES64\DAWNOU"
 ShowInstDetails show
 ShowUnInstDetails show
 
@@ -59,12 +66,12 @@ FunctionEnd
 Section "MainSection" SEC01
   SetOutPath "$INSTDIR"
   SetOverwrite ifnewer
-  File "bin\win-${ARCH}\*"
+  File "${BUILD_DIR}\*"
 SectionEnd
 
 Section -AdditionalIcons
-  CreateShortCut "$SMPROGRAMS\OpenUtau.lnk" "$INSTDIR\OpenUtau.exe"
-  CreateShortCut "$DESKTOP\OpenUtau.lnk" "$INSTDIR\OpenUtau.exe"
+  CreateShortCut "$SMPROGRAMS\DAWNOU.lnk" "$INSTDIR\DAWNOU.exe"
+  CreateShortCut "$DESKTOP\DAWNOU.lnk" "$INSTDIR\DAWNOU.exe"
 SectionEnd
 
 Section -Post
@@ -76,15 +83,15 @@ Section -Post
   WriteUninstaller "$INSTDIR\uninst.exe"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayName" "$(^Name)"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "UninstallString" "$INSTDIR\uninst.exe"
-  WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\OpenUtau.exe"
+  WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayIcon" "$INSTDIR\DAWNOU.exe"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "URLInfoAbout" "${PRODUCT_WEB_SITE}"
   WriteRegStr ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
 
-  WriteRegStr HKCR ".ustx" "" "OpenUtauFile"
-  WriteRegStr HKCR "OpenUtauFile" "" "OpenUtau Sequence File"
-  WriteRegStr HKCR "OpenUtauFile\DefaultIcon" "" "$INSTDIR\OpenUtau.exe"
-  WriteRegStr HKCR "OpenUtauFile\shell\open\command" "" '"$INSTDIR\OpenUtau.exe" "%1"'
+  WriteRegStr HKCR ".dnx" "" "DAWNOUProject"
+  WriteRegStr HKCR "DAWNOUProject" "" "DAWNOU Project"
+  WriteRegStr HKCR "DAWNOUProject\DefaultIcon" "" "$INSTDIR\DAWNOU.exe"
+  WriteRegStr HKCR "DAWNOUProject\shell\open\command" "" '"$INSTDIR\DAWNOU.exe" "%1"'
 SectionEnd
 
 Section "VC Redist"
@@ -110,11 +117,11 @@ Section Uninstall
   Delete "$INSTDIR\*"
   RMDir "$INSTDIR"
 
-  Delete "$SMPROGRAMS\OpenUtau.lnk"
-  Delete "$DESKTOP\OpenUtau.lnk"
+  Delete "$SMPROGRAMS\DAWNOU.lnk"
+  Delete "$DESKTOP\DAWNOU.lnk"
 
-  DeleteRegKey HKCR ".ustx"
-  DeleteRegKey HKCR "OpenUtauFile"
+  DeleteRegKey HKCR ".dnx"
+  DeleteRegKey HKCR "DAWNOUProject"
 
   DeleteRegKey ${PRODUCT_UNINST_ROOT_KEY} "${PRODUCT_UNINST_KEY}"
   SetAutoClose true

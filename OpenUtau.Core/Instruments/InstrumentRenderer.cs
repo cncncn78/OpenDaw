@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core.Instruments {
     /// <summary>A rendered instrument part placed at an absolute time in the project.</summary>
     public sealed class InstrumentPartAudio {
-        /// <summary>Interleaved float32 frames: 1 channel for built-in synths, 2 for hosted VST3 instruments.</summary>
+        /// <summary>Interleaved float32 frames: 1 channel for built-in synths, 2 for hosted instruments.</summary>
         public float[] Pcm { get; init; } = Array.Empty<float>();
         public int Channels { get; init; } = 1;
         public double OffsetMs { get; init; }
@@ -15,158 +15,127 @@ namespace OpenUtau.Core.Instruments {
     }
 
     /// <summary>
-    /// Renders an instrument track's UVoicePart to PCM with the OpenDaw native
-    /// synth engine. The same notes, pitch points, pitch deviation curve,
-    /// expression curves and flag string the piano roll edits feed this renderer,
-    /// so instrument tracks are tuned with the original OpenUtau parameter UI.
+    /// Renders an instrument track's VoicePartDoc to PCM with the DAWNOU native
+    /// synth engine. Notes feed the same renderer the piano roll edits; flags and
+    /// per-note velocity/volume/pan/tuning shape the built-in synthesis.
     /// </summary>
     public static class InstrumentRenderer {
         public const int SampleRate = 44100;
         private const double TwoPi = Math.PI * 2;
         private const int BlockSize = 32;
 
-        public static bool CanRender(UTrack track) {
-            if (track.TrackType != UTrackType.Instrument) {
-                return false;
-            }
+        public static bool CanRender(TrackDoc track) {
             var instrument = InstrumentManager.Inst.Get(track.InstrumentId);
             return instrument != null && instrument.IsPlayable;
         }
 
-        /// <summary>
-        /// Channel count of the PCM an instrument track renders: built-in synths
-        /// produce mono, hosted VST3 / VST2 / SoundFont sources produce stereo.
-        /// The mix planner needs this up front so a stereo source is not read as a
-        /// mono slot and stretched across twice its length.
-        /// </summary>
-        public static int GetChannels(UTrack track) {
-            var instrument = InstrumentManager.Inst.GetOrDefault(track.InstrumentId);
-            if (!instrument.IsPlayable) {
+        public static int GetChannels(TrackDoc track) {
+            var instrument = InstrumentManager.Inst.Get(track.InstrumentId);
+            if (instrument == null || !instrument.IsPlayable) {
                 return 1;
             }
             return instrument.SourceType == InstrumentSourceType.Builtin ? 1 : 2;
         }
 
-        /// <summary>
-        /// Placement of an instrument part in the transport, before rendering.
-        /// Offset matches the sample grid the renderer uses so the session slot
-        /// and the cached PCM line up.
-        /// </summary>
-        public static bool TryEstimate(UProject project, UTrack track, UVoicePart part, out double offsetMs, out double estimatedLengthMs) {
+        public static bool TryEstimate(ProjectDoc doc, TrackDoc track, VoicePartDoc part, out double offsetMs, out double estimatedLengthMs) {
             offsetMs = 0;
             estimatedLengthMs = 0;
-            if (track.TrackType != UTrackType.Instrument) {
+            if (string.IsNullOrWhiteSpace(track.InstrumentId)) {
                 return false;
             }
-            var instrument = InstrumentManager.Inst.GetOrDefault(track.InstrumentId);
-            if (!instrument.IsPlayable) {
+            var instrument = InstrumentManager.Inst.Get(track.InstrumentId);
+            if (instrument == null || !instrument.IsPlayable) {
                 return false;
             }
             if (instrument.SourceType == InstrumentSourceType.VST3) {
-                return Vst3InstrumentRenderer.TryEstimate(project, track, part, out offsetMs, out estimatedLengthMs);
+                return Vst3InstrumentRenderer.TryEstimate(doc, track, part, out offsetMs, out estimatedLengthMs);
             }
             if (instrument.SourceType == InstrumentSourceType.VST) {
-                return Vst2InstrumentRenderer.TryEstimate(project, track, part, out offsetMs, out estimatedLengthMs);
+                return Vst2InstrumentRenderer.TryEstimate(doc, track, part, out offsetMs, out estimatedLengthMs);
             }
             if (instrument.SourceType == InstrumentSourceType.SoundFont) {
-                return SoundFontInstrumentRenderer.TryEstimate(project, track, part, out offsetMs, out estimatedLengthMs);
+                return SoundFontInstrumentRenderer.TryEstimate(doc, track, part, out offsetMs, out estimatedLengthMs);
             }
-            UNote? first = null;
-            UNote? last = null;
-            foreach (var note in part.notes) {
-                if (note == null || note.duration <= 0) {
+            NoteDoc? first = null;
+            NoteDoc? last = null;
+            foreach (var note in part.Notes) {
+                if (note == null || note.Duration <= 0) {
                     continue;
                 }
-                if (first == null || note.position < first.position || (note.position == first.position && note.tone < first.tone)) {
+                if (first == null || note.Position < first.Position || (note.Position == first.Position && note.Tone < first.Tone)) {
                     first = note;
                 }
-                if (last == null || note.End > last.End || (note.End == last.End && note.tone > last.tone)) {
+                if (last == null || note.End > last.End || (note.End == last.End && note.Tone > last.Tone)) {
                     last = note;
                 }
             }
             if (first == null || last == null) {
                 return false;
             }
-            var axis = project.timeAxis;
-            double startMs = axis.TickPosToMsPos(part.position + first.position);
+            var axis = doc.TimeAxis;
+            double startMs = axis.TickPosToMsPos(part.Position + first.Position);
             int startSample = Math.Max(0, (int)Math.Floor(startMs * SampleRate / 1000.0));
             offsetMs = startSample * 1000.0 / SampleRate;
-            double endMs = axis.TickPosToMsPos(part.position + last.End);
+            double endMs = axis.TickPosToMsPos(part.Position + last.End);
             double releaseMs = Math.Max(300.0, instrument.ReleaseMs * 2.05 + 300.0);
             estimatedLengthMs = Math.Max(1.0, endMs - offsetMs + releaseMs + 100.0);
             return true;
         }
 
-        /// <summary>
-        /// Renders every note in the part. Returns false when the track is not an
-        /// instrument track, the selected instrument cannot be hosted, or there
-        /// are no notes.
-        /// </summary>
-        public static bool TryRenderPart(UProject project, UTrack track, UVoicePart part, out InstrumentPartAudio audio) {
+        public static bool TryRenderPart(ProjectDoc doc, TrackDoc track, VoicePartDoc part, out InstrumentPartAudio audio) {
             audio = new InstrumentPartAudio();
-            if (track.TrackType != UTrackType.Instrument) {
+            if (string.IsNullOrWhiteSpace(track.InstrumentId)) {
                 return false;
             }
-            var instrument = InstrumentManager.Inst.GetOrDefault(track.InstrumentId);
-            if (!instrument.IsPlayable) {
+            var instrument = InstrumentManager.Inst.Get(track.InstrumentId);
+            if (instrument == null || !instrument.IsPlayable) {
                 return false;
             }
             if (instrument.SourceType == InstrumentSourceType.VST3) {
-                return Vst3InstrumentRenderer.TryRenderPart(project, track, part, instrument, out audio);
+                return Vst3InstrumentRenderer.TryRenderPart(doc, track, part, instrument, out audio);
             }
             if (instrument.SourceType == InstrumentSourceType.VST) {
-                return Vst2InstrumentRenderer.TryRenderPart(project, track, part, instrument, out audio);
+                return Vst2InstrumentRenderer.TryRenderPart(doc, track, part, instrument, out audio);
             }
             if (instrument.SourceType == InstrumentSourceType.SoundFont) {
-                return SoundFontInstrumentRenderer.TryRenderPart(project, track, part, instrument, out audio);
+                return SoundFontInstrumentRenderer.TryRenderPart(doc, track, part, instrument, out audio);
             }
-            var notes = part.notes
-                .Where(note => note != null && note.duration > 0)
-                .OrderBy(note => note.position)
-                .ThenBy(note => note.tone)
+            var notes = part.Notes
+                .Where(note => note != null && note.Duration > 0)
+                .OrderBy(note => note.Position)
+                .ThenBy(note => note.Tone)
                 .ToList();
             if (notes.Count == 0) {
                 return false;
             }
-
-            var axis = project.timeAxis;
-            int minPos = notes.Min(note => note.position);
+            var axis = doc.TimeAxis;
+            int minPos = notes.Min(note => note.Position);
             int maxEnd = notes.Max(note => note.End);
-            double startMs = axis.TickPosToMsPos(part.position + minPos);
+            double startMs = axis.TickPosToMsPos(part.Position + minPos);
             int startSample = Math.Max(0, (int)Math.Floor(startMs * SampleRate / 1000.0));
             double alignedStartMs = startSample * 1000.0 / SampleRate;
             double maxReleaseMs = Math.Max(300.0, instrument.ReleaseMs * 2.05 + 300.0);
-            double approxEndMs = axis.TickPosToMsPos(part.position + maxEnd) + maxReleaseMs + 100.0;
+            double approxEndMs = axis.TickPosToMsPos(part.Position + maxEnd) + maxReleaseMs + 100.0;
             int totalSamples = Math.Max(1, (int)Math.Ceiling(approxEndMs * SampleRate / 1000.0) - startSample);
             var buffer = new float[totalSamples];
 
             var flags = InstrumentFlags.Parse(track.InstrumentFlags);
-            var curves = new Dictionary<string, UCurve>(StringComparer.OrdinalIgnoreCase);
-            foreach (var curve in part.curves) {
-                if (curve != null && !string.IsNullOrEmpty(curve.abbr) && curve.xs.Count > 0) {
-                    curves[curve.abbr] = curve;
-                }
-            }
-
             int noteIndex = 0;
             foreach (var note in notes) {
-                RenderNote(project, part, note, instrument, flags, curves, startSample, buffer, noteIndex++);
+                RenderNote(doc, part, note, instrument, flags, startSample, buffer, noteIndex++);
             }
 
-            // Trim trailing silence so the slot and waveform end with the sound.
             int last = buffer.Length;
             while (last > 0 && Math.Abs(buffer[last - 1]) < 1e-4f) {
                 last--;
             }
-            last = Math.Min(buffer.Length, last + 441); // keep 10 ms of tail
+            last = Math.Min(buffer.Length, last + 441);
             if (last < 1) {
                 last = 1;
             }
             if (last < buffer.Length) {
                 Array.Resize(ref buffer, last);
             }
-
-            // A gentle master soft clip keeps dense chords from clipping the bus.
             for (int i = 0; i < buffer.Length; ++i) {
                 buffer[i] = (float)(Math.Tanh(buffer[i] * 0.9) * 0.95);
             }
@@ -180,46 +149,27 @@ namespace OpenUtau.Core.Instruments {
         }
 
         private static void RenderNote(
-                UProject project,
-                UVoicePart part,
-                UNote note,
+                ProjectDoc doc,
+                VoicePartDoc part,
+                NoteDoc note,
                 UInstrument instrument,
                 InstrumentFlagValues flags,
-                Dictionary<string, UCurve> curves,
                 int bufferStartSample,
                 float[] buffer,
                 int noteIndex) {
-            var axis = project.timeAxis;
-            double noteStartMs = axis.TickPosToMsPos(part.position + note.position);
-            double noteEndMs = axis.TickPosToMsPos(part.position + note.End);
+            var axis = doc.TimeAxis;
+            double noteStartMs = axis.TickPosToMsPos(part.Position + note.Position);
+            double noteEndMs = axis.TickPosToMsPos(part.Position + note.End);
             double durationMs = noteEndMs - noteStartMs;
             if (durationMs <= 1 || double.IsNaN(durationMs) || double.IsInfinity(durationMs)) {
                 return;
             }
             double durationSec = durationMs / 1000.0;
 
-            float? NoteExp(string abbr) {
-                foreach (var exp in note.phonemeExpressions) {
-                    if ((exp.descriptor?.abbr == abbr || exp.abbr == abbr) && (exp.index ?? 0) == 0) {
-                        return exp.value;
-                    }
-                }
-                return null;
-            }
+            float vel = Math.Clamp(note.Velocity, 1, 127) / 127f * 100f;
+            float noteVol = 100f + (float)(note.VolumeDb * 8.0);
+            noteVol = Math.Clamp(noteVol, 0f, 200f);
 
-            float vel = Math.Clamp(NoteExp("vel") ?? 100f, 0f, 200f);
-            float noteVol = Math.Clamp(NoteExp("vol") ?? 100f, 0f, 200f);
-            float noteAtk = Math.Clamp(NoteExp("atk") ?? flags.Attack, 0f, 200f);
-            float noteDec = Math.Clamp(NoteExp("dec") ?? flags.Decay, 0f, 100f);
-            float noteGen = Math.Clamp(NoteExp("gen") ?? flags.Gender, -100f, 100f);
-            float noteBre = Math.Clamp(NoteExp("bre") ?? flags.Breath, 0f, 100f);
-            float noteLpf = Math.Clamp(NoteExp("lpf") ?? flags.Lowpass, 0f, 100f);
-            float noteNorm = Math.Clamp(NoteExp("norm") ?? flags.Normalize, 0f, 100f);
-            float noteMod = Math.Clamp(NoteExp("mod") ?? 0f, 0f, 100f);
-            float noteShft = Math.Clamp(NoteExp("shft") ?? 0f, -36f, 36f);
-
-            // Total length is based on the longest possible envelope; the actual
-            // A/D/S/R values are resolved per block because curves may shape them.
             float releaseSec = Math.Max(0.008f, instrument.ReleaseMs * flags.Release / 100f / 1000f);
             float totalSec = (float)(durationSec + releaseSec + 0.045);
             int noteStartSample = (int)Math.Round(noteStartMs * SampleRate / 1000.0);
@@ -234,7 +184,7 @@ namespace OpenUtau.Core.Instruments {
             }
 
             double velAmp = Math.Pow(Math.Clamp(vel, 0f, 200f) / 100.0, 1.35);
-            double drive = 0.65 + noteNorm / 100.0 * 1.15;
+            double drive = 0.65 + flags.Normalize / 100.0 * 1.15;
             double partialNorm = 1.0;
             double[] harmonicBase = Array.Empty<double>();
             double[] partialRatios = Array.Empty<double>();
@@ -258,7 +208,7 @@ namespace OpenUtau.Core.Instruments {
             }
             double partialDecaySec = instrument.PartialDecayMs / 1000.0;
 
-            uint rng = unchecked(0x9E3779B9u ^ (uint)(note.tone * 2654435761u) ^ (uint)(note.position * 40503u + noteIndex * 9781 + 1));
+            uint rng = unchecked(0x9E3779B9u ^ (uint)(note.Tone * 2654435761u) ^ (uint)(note.Position * 40503u + noteIndex * 9781 + 1));
             if (rng == 0) {
                 rng = 1;
             }
@@ -289,63 +239,16 @@ namespace OpenUtau.Core.Instruments {
                 int block = Math.Min(BlockSize, count - pos);
                 double msAbs = noteStartMs + pos * 1000.0 / SampleRate;
                 double t = pos / (double)SampleRate;
-                int localTick = axis.MsPosToTickPos(msAbs) - part.position;
 
-                float? Curve(string abbr) => curves.TryGetValue(abbr, out var curve) ? curve.Sample(localTick) : null;
-
-                // Curves override note-level values when they have been drawn.
-                double gen = noteGen;
-                if (Curve(Format.Ustx.GENC) is float genc) {
-                    gen = genc;
-                } else if (Curve(Format.Ustx.GEN) is float genCurve) {
-                    gen = genCurve;
-                }
-                double bre = noteBre;
-                if (Curve(Format.Ustx.BREC) is float brec) {
-                    bre = brec;
-                } else if (Curve(Format.Ustx.BRE) is float breCurve) {
-                    bre = breCurve;
-                }
-                double lpf = noteLpf;
-                if (Curve(Format.Ustx.LPF) is float lpfCurve) {
-                    lpf = lpfCurve;
-                }
-                double atk = noteAtk;
-                if (Curve(Format.Ustx.ATK) is float atkCurve) {
-                    atk = atkCurve;
-                }
-                double dec = noteDec;
-                if (Curve(Format.Ustx.DEC) is float decCurve) {
-                    dec = decCurve;
-                }
-                double norm = noteNorm;
-                if (Curve(Format.Ustx.NORM) is float normCurve) {
-                    norm = normCurve;
-                }
-                double modDepth = noteMod;
-                if (Curve(Format.Ustx.MOD) is float modCurve) {
-                    modDepth = modCurve;
-                }
-                double dynDb = Curve(Format.Ustx.DYN) is float dyn ? dyn / 10.0 : 0.0;
+                double gen = Math.Clamp(flags.Gender, -100, 100);
+                double bre = Math.Clamp(flags.Breath, 0, 100);
+                double lpf = Math.Clamp(flags.Lowpass, 0, 100);
+                double atk = Math.Clamp(flags.Attack, 0, 200);
+                double dec = Math.Clamp(flags.Decay, 0, 100);
+                double norm = Math.Clamp(flags.Normalize, 0, 100);
+                double modDepth = 0;
+                double dynDb = 0.0;
                 double vol = noteVol;
-                if (Curve(Format.Ustx.VOL) is float volCurve) {
-                    vol = volCurve;
-                }
-                double shftCents = noteShft * 100.0;
-                if (Curve(Format.Ustx.SHFT) is float shftCurve) {
-                    shftCents = shftCurve * 100.0;
-                }
-                if (Curve(Format.Ustx.SHFC) is float shfc) {
-                    shftCents += shfc;
-                }
-                gen = Math.Clamp(gen, -100, 100);
-                bre = Math.Clamp(bre, 0, 100);
-                lpf = Math.Clamp(lpf, 0, 100);
-                atk = Math.Clamp(atk, 0, 200);
-                dec = Math.Clamp(dec, 0, 100);
-                norm = Math.Clamp(norm, 0, 100);
-                modDepth = Math.Max(0, modDepth);
-                vol = Math.Clamp(vol, 0, 200);
 
                 double attack = Math.Max(0.0005, instrument.AttackMs * atk / 100.0 / 1000.0);
                 double decayTime = Math.Max(0.001, instrument.DecayMs * Math.Max(0.08, 1.0 - dec / 100.0 * 0.9) / 1000.0);
@@ -357,24 +260,7 @@ namespace OpenUtau.Core.Instruments {
                 double targetGain = instrument.Gain * velAmp * (vol / 100.0) * dynGain * env;
                 drive = 0.65 + norm / 100.0 * 1.15;
 
-                // --- pitch ---
-                double cents = note.tone * 100.0 + note.tuning + shftCents;
-                // Note vibrato (same envelope the vocal pitch renderer uses).
-                if (note.vibrato != null && note.vibrato.length > 0 && durationMs > 1) {
-                    double nPos = Math.Clamp((msAbs - noteStartMs) / durationMs, 0.0, 1.0);
-                    float nPeriod = (float)(note.vibrato.period / durationMs);
-                    if (nPeriod > 0.0001f) {
-                        var v = note.vibrato.Evaluate((float)nPos, nPeriod, note);
-                        cents += (v.Y - note.AdjustedTone) * 100.0;
-                    }
-                }
-                // Direct pitch points on the note block (0.1 semitone Y, ms X).
-                cents += EvaluatePitchPoints(note, noteStartMs, msAbs);
-                // Drawn pitch deviation curve.
-                if (Curve(Format.Ustx.PITD) is float pitd) {
-                    cents += pitd;
-                }
-                // Additional vibrato (V flag + note MOD / MOD curve).
+                double cents = note.Tone * 100.0 + note.Tuning;
                 double vibratoDepth = flags.Vibrato + modDepth;
                 if (vibratoDepth > 0.001) {
                     double tSec = (msAbs - noteStartMs) / 1000.0;
@@ -386,7 +272,6 @@ namespace OpenUtau.Core.Instruments {
                 freq = Math.Clamp(freq, 8.0, 16000.0);
                 double dt = freq / SampleRate;
 
-                // --- filter ---
                 double filterEnv = Math.Exp(-t / Math.Max(0.01, instrument.FilterDecayMs / 1000.0 / 2.5));
                 double bright = Math.Clamp(1.0 + gen / 100.0 * 0.65, 0.25, 2.2);
                 double cutoff = instrument.CutoffHz
@@ -401,7 +286,6 @@ namespace OpenUtau.Core.Instruments {
                 double a2 = gFilter * a1;
                 double a3 = gFilter * a2;
 
-                // --- engine block parameters ---
                 double fmT = t / Math.Max(0.005, instrument.FmDecayMs / 1000.0 / 3.0);
                 double fmEnv = Math.Exp(-fmT);
                 double tineEnv = Math.Exp(-t / Math.Max(0.005, instrument.FmDecayMs / 1000.0 / 2.2));
@@ -428,7 +312,6 @@ namespace OpenUtau.Core.Instruments {
                 double dt3 = dt / detuneRatio;
                 double dtSub = dt * 0.5;
 
-                // Linear ramp from the previous block's gain to this one avoids zipper noise.
                 double gainStart = prevGain;
                 double gainEnd = targetGain;
                 for (int i = 0; i < block; ++i) {
@@ -484,7 +367,6 @@ namespace OpenUtau.Core.Instruments {
                             }
                             mix = sum;
                             if (instrument.Engine == InstrumentEngine.Pluck) {
-                                // A short pluck transient is mostly noise; the regular noise mix adds the rest.
                                 mix += Math.Sin(TwoPi * phase) * 0.15;
                             }
                             break;
@@ -511,7 +393,6 @@ namespace OpenUtau.Core.Instruments {
                         }
                     }
 
-                    // Breath / air noise, deterministic per note so renders cache cleanly.
                     if (noiseLevel > 0.0001) {
                         rng ^= rng << 13;
                         rng ^= rng >> 17;
@@ -522,7 +403,6 @@ namespace OpenUtau.Core.Instruments {
                         mix += air * noiseLevel;
                     }
 
-                    // Two-pole state-variable low-pass (TPT form).
                     double v3 = mix - ic2;
                     double v1 = a1 * ic1 + a2 * v3;
                     double v2 = ic2 + a2 * ic1 + a3 * v3;
@@ -543,7 +423,6 @@ namespace OpenUtau.Core.Instruments {
                 ads = tGate / attack;
             } else if (tGate < attack + decay) {
                 double x = (tGate - attack) / decay;
-                // Smooth decay from 1 to sustain level.
                 double shape = (1.0 - Math.Exp(-4.0 * x)) / (1.0 - Math.Exp(-4.0));
                 ads = 1.0 + (sustain - 1.0) * shape;
             } else {
@@ -555,30 +434,6 @@ namespace OpenUtau.Core.Instruments {
             double p = Math.Clamp((t - duration) / release, 0.0, 1.0);
             double rel = Math.Pow(1.0 - p, 2.1);
             return ads * rel;
-        }
-
-        /// <summary>Direct pitch points on a note block, in cents relative to the note tone.</summary>
-        private static double EvaluatePitchPoints(UNote note, double noteStartMs, double currentMs) {
-            var data = note.pitch?.data;
-            if (data == null || data.Count == 0) {
-                return 0;
-            }
-            double firstMs = noteStartMs + data[0].X;
-            if (currentMs <= firstMs) {
-                return data[0].Y * 10.0;
-            }
-            for (int i = 0; i < data.Count - 1; ++i) {
-                double x1 = noteStartMs + data[i].X;
-                double x2 = noteStartMs + data[i + 1].X;
-                if (currentMs <= x2) {
-                    if (x2 - x1 < 0.0001) {
-                        return data[i + 1].Y * 10.0;
-                    }
-                    double y = MusicMath.InterpolateShape(x1, x2, data[i].Y, data[i + 1].Y, currentMs, data[i].shape);
-                    return y * 10.0;
-                }
-            }
-            return data[^1].Y * 10.0;
         }
 
         private static double WaveSample(double wave, double phase, double dt) {

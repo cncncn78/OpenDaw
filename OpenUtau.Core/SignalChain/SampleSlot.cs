@@ -12,7 +12,7 @@ namespace OpenUtau.Core.SignalChain {
     }
 
     /// <summary>
-    /// One immutable PCM placement (a phrase or a wave part) within a track.
+    /// One immutable PCM placement (a wave part) within a track.
     ///
     /// Offsets are in source-sample units; <c>copies = 2 / channels</c> places
     /// a mono source into the interleaved stereo transport domain by duplicating
@@ -65,7 +65,7 @@ namespace OpenUtau.Core.SignalChain {
         // Mix over the frozen buffer. A null-data slot (Pending/Failed) reads as
         // silence through its estimated end in every mode — hold mode never mixes
         // a Pending slot inside its window (the IsReady gate runs first), and
-        // passthrough (loop) mode needs the silence so a pending phrase does not
+        // passthrough (loop) mode needs the silence so a pending clip does not
         // truncate the stream. Past the estimated end it must report position so
         // MasterExhausted can fire.
         public int Mix(int position, float[] buffer, int index, int count) {

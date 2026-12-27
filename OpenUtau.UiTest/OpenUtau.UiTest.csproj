@@ -11,11 +11,10 @@
     <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
     <IsPackable>false</IsPackable>
     <Nullable>enable</Nullable>
-    <CETCompat>false</CETCompat>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia.Headless" Version="12.1.3" />
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.0">
@@ -23,11 +22,6 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="xunit.v3" Version="4.0.0" />
-    <PackageReference Include="Vst3HostSharp" Version="1.0.568-r" GeneratePathProperty="true" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
-    <None Include="$(PkgVst3HostSharp)\runtimes\win-x64\native\Vst3Pont.dll" Link="Vst3Pont.dll" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="$(PkgVst3HostSharp)\runtimes\win-x64\native\ProbeVst3_win.exe" Link="ProbeVst3_win.exe" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

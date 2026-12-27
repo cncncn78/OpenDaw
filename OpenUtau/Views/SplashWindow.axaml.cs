@@ -1,11 +1,10 @@
-﻿using System;
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input;
-using OpenUtau.Classic;
 using OpenUtau.Core;
 using ReactiveUI;
 using ReactiveUI.Primitives;
@@ -55,18 +54,16 @@ namespace OpenUtau.App.Views {
             var mainThread = Thread.CurrentThread;
             var mainScheduler = TaskScheduler.FromCurrentSynchronizationContext();
             Task.Run(() => {
-                Log.Information("Initializing OpenUtau.");
-                ToolsManager.Inst.Initialize();
-                // Before the singer search, so the warnings it raises can be published.
-                DocManager.Inst.Initialize(mainThread, mainScheduler);
-                DocManager.Inst.PostOnUIThread = action => Avalonia.Threading.Dispatcher.UIThread.Post(action);
-                SingerManager.Inst.Initialize();
-                Log.Information("Initialized OpenUtau.");
+                Log.Information("Initializing DAWNOU.");
+                DocManager.Inst.Initialize(
+                    mainThread,
+                    action => Avalonia.Threading.Dispatcher.UIThread.Post(action));
+                Log.Information("Initialized DAWNOU.");
                 InitAudio();
             }).ContinueWith(t => {
                 if (t.IsFaulted) {
                     Log.Error(t.Exception?.Flatten(), "Failed to Start.");
-                    MessageBox.ShowError(this, t.Exception, "Failed to Start OpenUtau").ContinueWith(t1 => { Close(); });
+                    MessageBox.ShowError(this, t.Exception, "Failed to Start DAWNOU").ContinueWith(t1 => { Close(); });
                     return;
                 }
                 if (App.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
@@ -82,30 +79,14 @@ namespace OpenUtau.App.Views {
 
         private static void InitAudio() {
             Log.Information("Initializing audio.");
-            if (OS.IsWindows() && Core.Util.Preferences.Default.AudioBackEnd == 0) {
-                try {
+            try {
+                if (OS.IsWindows()) {
                     PlaybackManager.Inst.AudioOutput = new NAudioOutput();
-                } catch (Exception e0) {
-                    Log.Error(e0, "Failed to init NAudio");
+                } else {
+                    PlaybackManager.Inst.AudioOutput = new Audio.SDL3AudioOutput();
                 }
-            } else {
-                switch (Core.Util.Preferences.Default.AudioBackEnd) {
-                    case 0:
-                    case 1:
-                        try {
-                            PlaybackManager.Inst.AudioOutput = new Audio.MiniAudioOutput();
-                        } catch (Exception e1) {
-                            Log.Error(e1, "Failed to init MiniAudio");
-                        }
-                        break;
-                    case 2:
-                        try {
-                            PlaybackManager.Inst.AudioOutput = new Audio.SDL3AudioOutput();
-                        } catch (Exception e2) {
-                            Log.Error(e2, "Failed to init SDL3 Audio");
-                        }
-                        break;
-                }
+            } catch (Exception e) {
+                Log.Error(e, "Failed to init audio backend");
             }
             Log.Information("Initialized audio.");
         }

@@ -1,5 +1,4 @@
 ﻿using System.IO;
-using OpenUtau.Core.Ustx;
 using YamlDotNet.Core;
 using YamlDotNet.Core.Events;
 using YamlDotNet.Serialization;
@@ -19,13 +18,11 @@ namespace OpenUtau.Core {
             .WithEventEmitter(next => new FlowEmitter(next))
             .DisableAliases()
             .WithQuotingNecessaryStrings()
-            .WithTypeConverter(new ExpressionGraph.UGraphNodeYamlConverter())
             .Build();
 
         private readonly IDeserializer deserializer = new DeserializerBuilder()
             .WithNamingConvention(UnderscoredNamingConvention.Instance)
             .IgnoreUnmatchedProperties()
-            .WithTypeConverter(new ExpressionGraph.UGraphNodeYamlConverter())
             .Build();
 
         private readonly object serializerLock = new object();
@@ -65,13 +62,6 @@ namespace OpenUtau.Core {
     public class FlowEmitter : ChainedEventEmitter {
         public FlowEmitter(IEventEmitter nextEmitter) : base(nextEmitter) { }
         public override void Emit(MappingStartEventInfo eventInfo, IEmitter emitter) {
-            if (eventInfo.Source.Type == typeof(PitchPoint) ||
-                eventInfo.Source.Type == typeof(UVibrato) ||
-                eventInfo.Source.Type == typeof(UExpression) ||
-                eventInfo.Source.Type == typeof(ExpressionGraph.UGraphLink) ||
-                eventInfo.Source.Type == typeof(UMaskedRun)) {
-                eventInfo.Style = MappingStyle.Flow;
-            }
             base.Emit(eventInfo, emitter);
         }
         public override void Emit(SequenceStartEventInfo eventInfo, IEmitter emitter) {

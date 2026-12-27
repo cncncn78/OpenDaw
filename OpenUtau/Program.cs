@@ -22,11 +22,6 @@ namespace OpenUtau.App {
         public static void Main(string[] args) {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             InitLogging();
-            // Headless helper for installers/tests: claim .odp, nothing else, then exit.
-            if (Array.IndexOf(args, "--register-odp") >= 0) {
-                OpenUtau.Core.Util.OpenDawFileAssociation.EnsureAssociated();
-                return;
-            }
             string processName = Process.GetCurrentProcess().ProcessName;
             if (processName != "dotnet") {
                 var exists = Process.GetProcessesByName(processName).Count() > 1;
@@ -39,27 +34,17 @@ namespace OpenUtau.App {
             Log.Information($"{RuntimeInformation.OSDescription} " +
                 $"{RuntimeInformation.OSArchitecture} " +
                 $"{RuntimeInformation.ProcessArchitecture}");
-            // OpenDaw is a downstream fork; checking OpenUtau's release channel
-            // would offer an incompatible update and fails on offline machines.
-            OpenUtau.App.Views.UpdaterDialog.CheckForUpdateEnabled = false;
-            Log.Information($"OpenDaw v{Assembly.GetEntryAssembly()?.GetName().Version} " +
+            Log.Information($"DAWNOU v{Assembly.GetEntryAssembly()?.GetName().Version} " +
                 $"{RuntimeInformation.RuntimeIdentifier}");
             Log.Information($"Data path = {PathManager.Inst.DataPath}");
             Log.Information($"Cache path = {PathManager.Inst.CachePath}");
-            // Claim .odp for this executable (portable or installed). This never
-            // touches .ustx, which stays with OpenUtau.
-            if (OpenUtau.Core.Util.OpenDawFileAssociation.IsSupported) {
-                OpenUtau.Core.Util.OpenDawFileAssociation.EnsureAssociated();
-            }
             Log.Information($"System encoding = {Encoding.GetEncoding(0)?.WebName ?? "null"}");
             try {
                 Run(args);
                 Log.Information($"Exiting.");
             } finally {
-                if (!OS.IsMacOS()) {
-                    NetMQ.NetMQConfig.Cleanup(/*block=*/false);
-                    // Cleanup() hangs on macOS https://github.com/zeromq/netmq/issues/1018
-                }
+                PlaybackManager.Inst.CancelAllRenders();
+                Core.Execution.AppSession.Shutdown();
             }
             Log.Information($"Exited.");
         }
@@ -101,7 +86,7 @@ namespace OpenUtau.App {
                 });
             
             if (OS.IsLinux() && Core.Util.Preferences.Default.UseWayland) {
-                builder.UseWaylandWithFallback();
+                builder = builder.UseWaylandWithFallback();
             }
             
             return builder.With(new X11PlatformOptions {
@@ -122,8 +107,8 @@ namespace OpenUtau.App {
                     .MinimumLevel.Information()
                     .WriteTo.File(PathManager.Inst.LogFilePath, rollingInterval: RollingInterval.Day, encoding: Encoding.UTF8))
                 .WriteTo.Logger(lc => lc
-                    .MinimumLevel.ControlledBy(DebugViewModel.Sink.Inst.LevelSwitch)
-                    .WriteTo.Sink(DebugViewModel.Sink.Inst))
+                    .MinimumLevel.ControlledBy(DeveloperViewModel.Sink.Inst.LevelSwitch)
+                    .WriteTo.Sink(DeveloperViewModel.Sink.Inst))
                 .CreateLogger();
             AppDomain.CurrentDomain.UnhandledException += new UnhandledExceptionEventHandler((sender, args) => {
                 Log.Error((Exception)args.ExceptionObject, "Unhandled exception");

@@ -1,18 +1,17 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 using Serilog;
 using Vst3HostSharp;
 using Vst3Event = Vst3HostSharp.Event;
 
 namespace OpenUtau.Core.Instruments {
-    /// <summary>Metadata read from a .vst3 bundle installed in the OpenDaw Instruments folder.</summary>
+    /// <summary>Metadata read from a .vst3 bundle installed in the DAWNOU Instruments folder.</summary>
     public sealed class Vst3BundleInfo {
         public string BundlePath { get; init; } = string.Empty;
         public string InnerPath { get; init; } = string.Empty;
@@ -28,7 +27,7 @@ namespace OpenUtau.Core.Instruments {
 
     /// <summary>
     /// Reads a VST3 bundle without loading its code. The bundle is expected in
-    /// the OpenDaw Instruments folder; the system VST3 directory is deliberately
+    /// the DAWNOU Instruments folder; the system VST3 directory is deliberately
     /// not scanned, so every hosted plug-in was installed by the user.
     /// </summary>
     public static class Vst3BundleInspector {
@@ -55,12 +54,54 @@ namespace OpenUtau.Core.Instruments {
             string inner = string.Empty;
             string moduleInfo = string.Empty;
             if (isDir) {
-                string winDir = Path.Combine(full, "Contents", "x86_64-win");
-                if (Directory.Exists(winDir)) {
-                    var candidates = Directory.GetFiles(winDir, "*.vst3");
+                string moduleExt;
+                string[] archDirs;
+                if (OperatingSystem.IsWindows()) {
+                    moduleExt = "*.vst3";
+                    archDirs = new[] { Path.Combine(full, "Contents", "x86_64-win") };
+                } else if (OperatingSystem.IsMacOS()) {
+                    moduleExt = "*.dylib";
+                    archDirs = new[] { Path.Combine(full, "Contents", "MacOS") };
+                } else {
+                    moduleExt = "*.so";
+                    archDirs = new[] {
+                        Path.Combine(full, "Contents", "x86_64-linux"),
+                        Path.Combine(full, "Contents", "aarch64-linux"),
+                        Path.Combine(full, "Contents", "arm64-linux"),
+                    };
+                }
+                foreach (var archDir in archDirs) {
+                    if (!Directory.Exists(archDir)) {
+                        continue;
+                    }
+                    var candidates = Directory.GetFiles(archDir, moduleExt);
                     inner = candidates.FirstOrDefault(f => string.Equals(Path.GetFileNameWithoutExtension(f), stem, StringComparison.OrdinalIgnoreCase))
                         ?? candidates.FirstOrDefault()
                         ?? string.Empty;
+                    if (!string.IsNullOrEmpty(inner)) {
+                        break;
+                    }
+                }
+                if (string.IsNullOrEmpty(inner)) {
+                    // Some bundles put the module directly at the root.
+                    var rootCandidates = Directory.GetFiles(full, moduleExt, SearchOption.TopDirectoryOnly);
+                    inner = rootCandidates.FirstOrDefault(f => string.Equals(Path.GetFileNameWithoutExtension(f), stem, StringComparison.OrdinalIgnoreCase))
+                        ?? rootCandidates.FirstOrDefault()
+                        ?? string.Empty;
+                }
+                if (string.IsNullOrEmpty(inner) && OperatingSystem.IsLinux()) {
+                    // Also accept a plain .vst3-named module inside the arch directory.
+                    foreach (var archDir in archDirs) {
+                        if (!Directory.Exists(archDir)) {
+                            continue;
+                        }
+                        var candidates = Directory.GetFiles(archDir, "*.vst3");
+                        inner = candidates.FirstOrDefault()
+                            ?? string.Empty;
+                        if (!string.IsNullOrEmpty(inner)) {
+                            break;
+                        }
+                    }
                 }
                 moduleInfo = Path.Combine(full, "Contents", "Resources", "moduleinfo.json");
             } else {
@@ -120,7 +161,7 @@ namespace OpenUtau.Core.Instruments {
                     Version = version,
                     HasModuleInfo = hasModuleInfo,
                     IsInstrument = isInstrument,
-                    Error = "no Windows x86_64 VST3 binary in bundle",
+                    Error = "no native VST3 binary in bundle",
                 };
             }
             return new Vst3BundleInfo {
@@ -148,7 +189,7 @@ namespace OpenUtau.Core.Instruments {
 
     /// <summary>
     /// A hosted VST3 instrument instance. Audio is rendered offline in blocks of
-    /// 256 frames with the same sample rate as the OpenDaw transport (44.1 kHz);
+    /// 256 frames with the same sample rate as the DAWNOU transport (44.1 kHz);
     /// note on/off events are placed at sample-accurate offsets and the stereo
     /// output is returned to the instrument renderer.
     /// </summary>
@@ -170,7 +211,7 @@ namespace OpenUtau.Core.Instruments {
             OutputChannelCount = mpd.OutputChannelCounts.Length > 0 ? mpd.OutputChannelCounts[0] : 2;
         }
 
-        public static bool IsSupported => OperatingSystem.IsWindows();
+        public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsLinux() || OperatingSystem.IsMacOS();
         private static bool nativeLoggingConfigured;
 
         private static void ConfigureNativeLogging() {
@@ -182,14 +223,13 @@ namespace OpenUtau.Core.Instruments {
                 Logging.SetOutputLogPath(PathManager.Inst.LogsPath);
                 nativeLoggingConfigured = true;
             } catch (Exception) {
-                // Native host logging is diagnostic only; playback must not depend on it.
             }
         }
 
         public static Vst3InstrumentHost? TryCreate(UInstrument instrument, out string error) {
             error = string.Empty;
             if (!IsSupported) {
-                error = "VST3 hosting is enabled on Windows in this build.";
+                error = "VST3 hosting is not available on this platform.";
                 return null;
             }
             ConfigureNativeLogging();
@@ -219,8 +259,6 @@ namespace OpenUtau.Core.Instruments {
                     plugin.Dispose();
                     return null;
                 }
-                // Some bundles omit moduleinfo. In that case a zero-input audio
-                // processor is the best available signal that this is an instrument.
                 if (!info.HasModuleInfo && plugin.InputBussesCount > 0) {
                     error = $"{info.Name} looks like an audio effect (it has an audio input bus), not an instrument.";
                     plugin.Dispose();
@@ -280,56 +318,42 @@ namespace OpenUtau.Core.Instruments {
         /// in <paramref name="pcm"/>; <paramref name="frames"/> counts frames (not
         /// interleaved values).
         /// </summary>
-        public bool Render(UProject project, UVoicePart part, UInstrument instrument, out float[] pcm, out int frames, out double offsetMs) {
+        public bool Render(ProjectDoc doc, VoicePartDoc part, UInstrument instrument, out float[] pcm, out int frames, out double offsetMs) {
             pcm = Array.Empty<float>();
             frames = 0;
             offsetMs = 0;
-            var notes = part.notes
-                .Where(n => n != null && n.duration > 0)
-                .OrderBy(n => n.position)
-                .ThenBy(n => n.tone)
+            var notes = part.Notes
+                .Where(n => n != null && n.Duration > 0)
+                .OrderBy(n => n.Position)
+                .ThenBy(n => n.Tone)
                 .ToList();
             if (notes.Count == 0) {
                 return false;
             }
-            var axis = project.timeAxis;
-            int minPos = notes.Min(n => n.position);
+            var axis = doc.TimeAxis;
+            int minPos = notes.Min(n => n.Position);
             int maxEnd = notes.Max(n => n.End);
-            double startMs = axis.TickPosToMsPos(part.position + minPos);
+            double startMs = axis.TickPosToMsPos(part.Position + minPos);
             int startSample = Math.Max(0, (int)Math.Floor(startMs * SampleRate / 1000.0));
             offsetMs = startSample * 1000.0 / SampleRate;
-            double endMs = axis.TickPosToMsPos(part.position + maxEnd);
-            // Give hosted instruments a generous release tail; it is trimmed below.
+            double endMs = axis.TickPosToMsPos(part.Position + maxEnd);
             const double tailMs = 2200.0;
             int totalFrames = Math.Max(1, (int)Math.Ceiling((endMs - offsetMs + tailMs) * SampleRate / 1000.0));
             var raw = new float[totalFrames * 2];
 
-            // Build a sample-accurate event timeline. Note ids identify overlapping
-            // notes with the same pitch for plug-ins that support VST3 note ids.
             var events = new List<(int sample, Vst3Event ev)>();
             int noteId = 1;
-            var curves = new Dictionary<string, UCurve>(StringComparer.OrdinalIgnoreCase);
-            foreach (var curve in part.curves) {
-                if (curve != null && !string.IsNullOrEmpty(curve.abbr) && curve.xs.Count > 0) {
-                    curves[curve.abbr] = curve;
-                }
-            }
             foreach (var note in notes) {
-                double noteStartMs = axis.TickPosToMsPos(part.position + note.position);
-                double noteEndMs = axis.TickPosToMsPos(part.position + note.End);
+                double noteStartMs = axis.TickPosToMsPos(part.Position + note.Position);
+                double noteEndMs = axis.TickPosToMsPos(part.Position + note.End);
                 int onSample = Math.Max(0, (int)Math.Round((noteStartMs - offsetMs) * SampleRate / 1000.0));
                 int offSample = Math.Max(onSample + 1, (int)Math.Round((noteEndMs - offsetMs) * SampleRate / 1000.0));
-                int pitch = Math.Clamp(note.tone, 0, 127);
-                float vel = Math.Clamp(NoteExpression(note, "vel") ?? 100f, 1f, 200f) / 127f;
+                int pitch = Math.Clamp(note.Tone, 0, 127);
+                float vel = Math.Clamp(note.Velocity, 1, 127) / 127f;
                 vel = Math.Clamp(vel, 0.01f, 1f);
-                float tuningCents = note.tuning;
-                float? shift = NoteExpression(note, "shft");
-                if (shift.HasValue) {
-                    tuningCents += shift.Value * 100f;
-                }
                 var on = EventFactory.CreateNoteOnEvent(pitch, vel, channel: 0, busIndex: 0, sampleOffset: 0, noteId: noteId);
-                on.flags = 1; // kIsLive; required by some plug-ins to accept the event.
-                on.noteOn.tuning = tuningCents;
+                on.flags = 1;
+                on.noteOn.tuning = note.Tuning;
                 events.Add((onSample, on));
                 var off = EventFactory.CreateNoteOffEvent(pitch, 0f, channel: 0, busIndex: 0, sampleOffset: 0, noteId: noteId);
                 off.flags = 1;
@@ -341,7 +365,6 @@ namespace OpenUtau.Core.Instruments {
                 if (c != 0) {
                     return c;
                 }
-                // Note-offs first so a repeated pitch can be retriggered at the same sample.
                 return TypeOrder(a.ev).CompareTo(TypeOrder(b.ev));
             });
 
@@ -383,7 +406,6 @@ namespace OpenUtau.Core.Instruments {
                     raw[(blockStart + i) * 2 + 1] = right[i];
                 }
             }
-            // Note-off releases are rendered in the tail; consume any remaining events.
             while (eventIndex < events.Count) {
                 var (_, ev) = events[eventIndex];
                 ev.sampleOffset = 0;
@@ -391,7 +413,6 @@ namespace OpenUtau.Core.Instruments {
                 ++eventIndex;
             }
 
-            // Trim trailing silence, keeping 50 ms so short releases are not cut off.
             int lastFrame = totalFrames;
             while (lastFrame > 0) {
                 int i = (lastFrame - 1) * 2;
@@ -406,95 +427,13 @@ namespace OpenUtau.Core.Instruments {
             }
             var result = new float[lastFrame * 2];
             Array.Copy(raw, result, result.Length);
-            ApplyDynamics(part, curves, axis, offsetMs, lastFrame, result);
             pcm = result;
             frames = lastFrame;
             return true;
         }
 
         private static int TypeOrder(Vst3Event ev) {
-            // kNoteOffEvent before kNoteOnEvent at the same sample.
             return ev.type == 1 ? 0 : 1;
-        }
-
-        private static float? NoteExpression(UNote note, string abbr) {
-            foreach (var exp in note.phonemeExpressions) {
-                if ((exp.descriptor?.abbr == abbr || exp.abbr == abbr) && (exp.index ?? 0) == 0) {
-                    return exp.value;
-                }
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// DYN is the one expression curve that can be applied to an already mixed
-        /// plug-in output: it shapes the track's level in dB without touching pitch.
-        /// Per-note OpenDaw flags and pitch curves belong to the built-in synth.
-        /// </summary>
-        private static void ApplyDynamics(UVoicePart part, Dictionary<string, UCurve> curves,
-                TimeAxis axis, double offsetMs, int frames, float[] stereo) {
-            if (!curves.TryGetValue(Format.Ustx.DYN, out var dyn) || frames == 0) {
-                return;
-            }
-            float lastGain = -1f;
-            double gain = 1.0;
-            for (int frame = 0; frame < frames; ++frame) {
-                double ms = offsetMs + frame * 1000.0 / SampleRate;
-                int localTick = axis.MsPosToTickPos(ms) - part.position;
-                int value = dyn.Sample(localTick);
-                if (value != lastGain) {
-                    lastGain = value;
-                    double db = Math.Clamp(value / 10.0, -40.0, 14.0);
-                    gain = Math.Pow(10.0, db / 20.0);
-                }
-                stereo[frame * 2] *= (float)gain;
-                stereo[frame * 2 + 1] *= (float)gain;
-            }
-        }
-
-        /// <summary>Lists editable native parameters (hidden/read-only/program-change/bypass entries are skipped).</summary>
-        public List<InstrumentParameterInfo> GetParameters() {
-            var list = new List<InstrumentParameterInfo>();
-            int count = plugin.GetParameterCount();
-            for (int i = 0; i < count; ++i) {
-                var info = plugin.GetParameterInfo(i);
-                if (info == null) {
-                    continue;
-                }
-                var flags = info.Flags;
-                if ((flags & ManagedParameterInfo.ParameterFlags.IsHidden) != 0
-                    || (flags & ManagedParameterInfo.ParameterFlags.IsReadOnly) != 0
-                    || (flags & ManagedParameterInfo.ParameterFlags.IsProgramChange) != 0
-                    || (flags & ManagedParameterInfo.ParameterFlags.IsBypass) != 0) {
-                    continue;
-                }
-                string title = (info.Title ?? string.Empty).Trim();
-                string shortTitle = (info.ShortTitle ?? string.Empty).Trim();
-                string name = title.Length > 0 ? title : shortTitle.Length > 0 ? shortTitle : $"Parameter {info.Id}";
-                list.Add(new InstrumentParameterInfo {
-                    Id = info.Id.ToString(CultureInfo.InvariantCulture),
-                    NumericId = info.Id,
-                    Name = name,
-                    Units = (info.Units ?? string.Empty).Trim(),
-                    DefaultValue = Math.Clamp(info.DefaultNormalizedValue, 0.0, 1.0),
-                    StepCount = Math.Max(0, info.StepCount),
-                    IsAutomatable = (flags & ManagedParameterInfo.ParameterFlags.CanAutomate) != 0,
-                });
-            }
-            return list;
-        }
-
-        /// <summary>Applies stored normalized parameter values before processing.</summary>
-        public void SetParameters(IReadOnlyDictionary<string, double>? values) {
-            if (values == null || values.Count == 0) {
-                return;
-            }
-            foreach (var kv in values) {
-                if (!uint.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out uint id)) {
-                    continue;
-                }
-                plugin.SetParameterNormalized(id, Math.Clamp(kv.Value, 0.0, 1.0));
-            }
         }
 
         public void Dispose() {
@@ -515,73 +454,41 @@ namespace OpenUtau.Core.Instruments {
         }
     }
 
-    /// <summary>Renderer facade for instrument tracks whose sound source is a VST3 plug-in.</summary>
+    /// <summary>Renderer facade for tracks whose sound source is a VST3 plug-in.</summary>
     public static class Vst3InstrumentRenderer {
         // Vst3HostSharp keeps its native plug-in registry in process-wide statics
-        // and is not thread-safe. Pre-render, playback cache refills and direct
-        // renders can overlap, so all hosting work is serialized here.
+        // and is not thread-safe. Serialize all hosting work.
         private static readonly object HostLock = new object();
 
-        public static bool TryEstimate(UProject project, UTrack track, UVoicePart part, out double offsetMs, out double estimatedLengthMs) {
+        public static bool TryEstimate(ProjectDoc doc, TrackDoc track, VoicePartDoc part, out double offsetMs, out double estimatedLengthMs) {
             offsetMs = 0;
             estimatedLengthMs = 0;
-            UNote? first = null;
-            UNote? last = null;
-            foreach (var note in part.notes) {
-                if (note == null || note.duration <= 0) {
+            NoteDoc? first = null;
+            NoteDoc? last = null;
+            foreach (var note in part.Notes) {
+                if (note == null || note.Duration <= 0) {
                     continue;
                 }
-                if (first == null || note.position < first.position || (note.position == first.position && note.tone < first.tone)) {
+                if (first == null || note.Position < first.Position || (note.Position == first.Position && note.Tone < first.Tone)) {
                     first = note;
                 }
-                if (last == null || note.End > last.End || (note.End == last.End && note.tone > last.tone)) {
+                if (last == null || note.End > last.End || (note.End == last.End && note.Tone > last.Tone)) {
                     last = note;
                 }
             }
             if (first == null || last == null) {
                 return false;
             }
-            var axis = project.timeAxis;
-            double startMs = axis.TickPosToMsPos(part.position + first.position);
+            var axis = doc.TimeAxis;
+            double startMs = axis.TickPosToMsPos(part.Position + first.Position);
             int startSample = Math.Max(0, (int)Math.Floor(startMs * InstrumentRenderer.SampleRate / 1000.0));
             offsetMs = startSample * 1000.0 / InstrumentRenderer.SampleRate;
-            double endMs = axis.TickPosToMsPos(part.position + last.End);
+            double endMs = axis.TickPosToMsPos(part.Position + last.End);
             estimatedLengthMs = Math.Max(1.0, endMs - offsetMs + 2400.0);
             return true;
         }
 
-        /// <summary>Enumerates the plug-in's native parameters for the properties dialog.</summary>
-        public static InstrumentParameterSnapshot DescribeParameters(UInstrument instrument) {
-            lock (HostLock) {
-                var host = Vst3InstrumentHost.TryCreate(instrument, out string error);
-                if (host == null) {
-                    return new InstrumentParameterSnapshot {
-                        SupportsNativeParameters = false,
-                        Status = $"VST3 parameters unavailable: {error}",
-                    };
-                }
-                try {
-                    var parameters = host.GetParameters();
-                    return new InstrumentParameterSnapshot {
-                        Parameters = parameters,
-                        SupportsNativeParameters = parameters.Count > 0,
-                        Status = parameters.Count > 0
-                            ? $"VST3 native parameters ({parameters.Count}) — edits are saved with the project and applied on render."
-                            : "This VST3 plug-in exposes no editable parameters.",
-                    };
-                } catch (Exception e) {
-                    Log.Warning(e, "Could not read VST3 parameters for {Instrument}", instrument.Name);
-                    return new InstrumentParameterSnapshot {
-                        SupportsNativeParameters = false,
-                        Status = $"VST3 parameters unavailable: {e.Message}",
-                    };
-                } finally {
-                    host.Dispose();
-                }
-            }
-        }
-
-        public static bool TryRenderPart(UProject project, UTrack track, UVoicePart part, UInstrument instrument, out InstrumentPartAudio audio) {
+        public static bool TryRenderPart(ProjectDoc doc, TrackDoc track, VoicePartDoc part, UInstrument instrument, out InstrumentPartAudio audio) {
             audio = new InstrumentPartAudio();
             lock (HostLock) {
                 var host = Vst3InstrumentHost.TryCreate(instrument, out string error);
@@ -590,8 +497,7 @@ namespace OpenUtau.Core.Instruments {
                     return false;
                 }
                 try {
-                    host.SetParameters(track.InstrumentParams);
-                    if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs)) {
+                    if (!host.Render(doc, part, instrument, out var pcm, out int frames, out double offsetMs)) {
                         return false;
                     }
                     audio = new InstrumentPartAudio {

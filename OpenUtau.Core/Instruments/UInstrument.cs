@@ -7,19 +7,19 @@ namespace OpenUtau.Core.Instruments {
     /// shows in the same place a vocal track shows its phonemizer / resampler.
     /// </summary>
     public enum InstrumentSourceType {
-        /// <summary>An OpenDaw native synthesis engine. Always playable.</summary>
+        /// <summary>A DAWNOU native synthesis engine. Always playable.</summary>
         Builtin = 0,
-        /// <summary>A VST3 instrument installed in the OpenDaw Instruments folder; hosted in-process.</summary>
+        /// <summary>A VST3 instrument installed in the DAWNOU Instruments folder; hosted in-process.</summary>
         VST3 = 1,
-        /// <summary>A VST2 (.dll) instrument installed in the OpenDaw Instruments folder; hosted in-process.</summary>
+        /// <summary>A VST2 (.dll) instrument installed in the DAWNOU Instruments folder; hosted in-process.</summary>
         VST = 2,
-        /// <summary>A SoundFont (.sf2) bank installed in the OpenDaw Instruments folder; synthesized in-process.</summary>
+        /// <summary>A SoundFont (.sf2) bank installed in the DAWNOU Instruments folder; synthesized in-process.</summary>
         SoundFont = 3,
         /// <summary>A sample based instrument.</summary>
         Sample = 4,
     }
 
-    /// <summary>The synthesis engine used by a built-in OpenDaw instrument.</summary>
+    /// <summary>The synthesis engine used by a built-in DAWNOU instrument.</summary>
     public enum InstrumentEngine {
         Subtractive = 0,
         FM = 1,
@@ -41,7 +41,7 @@ namespace OpenUtau.Core.Instruments {
     /// <summary>
     /// An instrument definition. Built-in instruments are pure data + the native
     /// synthesis engine. VST3 instruments installed in the dedicated Instruments
-    /// folder are hosted in-process by OpenDaw; VST2 and SoundFont entries are
+    /// folder are hosted in-process by DAWNOU; VST2 and SoundFont entries are
     /// labelled only and report that they are not hosted.
     /// </summary>
     public class UInstrument {
@@ -53,7 +53,7 @@ namespace OpenUtau.Core.Instruments {
         /// <summary>Short reason shown in the header/flyout when the source cannot be played.</summary>
         public string StatusDetail { get; set; } = string.Empty;
         public string Description { get; set; } = string.Empty;
-        public string Author { get; set; } = "OpenDaw";
+        public string Author { get; set; } = "DAWNOU";
         public string Path { get; set; } = string.Empty;
         public string DefaultFlags { get; set; } = string.Empty;
         public string[] Tags { get; set; } = Array.Empty<string>();

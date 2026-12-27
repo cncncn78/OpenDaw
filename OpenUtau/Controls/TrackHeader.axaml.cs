@@ -1,14 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using OpenUtau.App.ViewModels;
+using OpenUtau.Core.Instruments;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
 using ReactiveUI;
 
 namespace OpenUtau.App.Controls {
@@ -52,11 +54,27 @@ namespace OpenUtau.App.Controls {
 
         private List<IDisposable> unbinds = new List<IDisposable>();
 
-        private UTrack? track;
+        private Guid trackId;
         private TrackHeaderCanvas? canvas;
 
         public TrackHeader() {
             InitializeComponent();
+            // A fader gesture, from press to release, is one undo step however many values it passes.
+            // Tunnel, with handled events too: the slider handles the press itself.
+            AddFaderGesture(VolumeSlider, "command.track.volume");
+            AddFaderGesture(PanSlider, "command.track.pan");
+        }
+
+        void AddFaderGesture(Slider slider, string nameKey) {
+            slider.AddHandler(PointerPressedEvent,
+                (_, _) => ViewModel?.BeginFaderGesture(nameKey),
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            slider.AddHandler(PointerReleasedEvent,
+                (_, _) => ViewModel?.EndFaderGesture(),
+                RoutingStrategies.Tunnel, handledEventsToo: true);
+            slider.AddHandler(PointerCaptureLostEvent,
+                (_, _) => ViewModel?.EndFaderGesture(),
+                RoutingStrategies.Direct | RoutingStrategies.Bubble, handledEventsToo: true);
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {
@@ -68,8 +86,8 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        internal void Bind(UTrack track, TrackHeaderCanvas canvas) {
-            this.track = track;
+        internal void Bind(Guid trackId, TrackHeaderCanvas canvas) {
+            this.trackId = trackId;
             this.canvas = canvas;
             unbinds.Add(this.Bind(TrackHeightProperty, canvas.GetObservable(TrackHeaderCanvas.TrackHeightProperty)));
             unbinds.Add(this.Bind(HeightProperty, canvas.GetObservable(TrackHeaderCanvas.TrackHeightProperty)));
@@ -77,47 +95,24 @@ namespace OpenUtau.App.Controls {
             SetPosition();
         }
 
-        /// <summary>Re-applies the track-kind rows after a type conversion or refresh.</summary>
-        internal void RefreshTypeLayout() => SetPosition();
-
         private void SetPosition() {
+            int trackIndex = DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out var td) ? td.TrackNo : 0;
             Canvas.SetLeft(this, 0);
-            Canvas.SetTop(this, Offset.Y + (track?.TrackNo ?? 0) * trackHeight);
-            if (ViewModel != null) {
-                var type = track?.TrackType ?? Core.Ustx.UTrackType.Vocal;
-                bool vocal = type == Core.Ustx.UTrackType.Vocal;
-                bool instrument = type == Core.Ustx.UTrackType.Instrument;
-                bool audio = type == Core.Ustx.UTrackType.Audio;
-                bool row1 = trackHeight >= ViewConstants.TrackHeightDelta * 3;
-                bool row2 = trackHeight >= ViewConstants.TrackHeightDelta * 4;
-                bool row3 = trackHeight >= ViewConstants.TrackHeightDelta * 5;
-                ViewModel.AvatarWidth = vocal ? double.NaN : 44;
-                ViewModel.IsSingerVisible = vocal && row1;
-                ViewModel.IsPhonemizerVisible = vocal && row2;
-                ViewModel.IsRendererVisible = vocal && row3;
-                ViewModel.IsInstrumentVisible = instrument && row1;
-                ViewModel.IsSourceVisible = instrument && row2;
-                ViewModel.IsFlagsVisible = instrument && row3;
-                ViewModel.IsAudioInfoVisible = audio && row1;
-                ViewModel.IsSettingsVisible = (vocal || instrument) && row3;
-                ViewModel.IsMoreVisible = (vocal && !ViewModel.IsRendererVisible)
-                    || (instrument && !ViewModel.IsFlagsVisible);
-                ViewModel.AvatarHeight = Math.Min(trackHeight - (ViewConstants.TrackHeightDefault - 100), 100);
-            }
+            Canvas.SetTop(this, Offset.Y + trackIndex * trackHeight);
         }
 
         void HeaderPointerPressed(object? sender, PointerPressedEventArgs args) {
             if (!args.GetCurrentPoint(this).Properties.IsLeftButtonPressed ||
-                track == null ||
+                trackId == Guid.Empty ||
                 canvas?.DataContext is not TracksViewModel tracksViewModel) {
                 return;
             }
             if (args.KeyModifiers == KeyModifiers.Shift) {
-                tracksViewModel.SelectTracksUntil(track);
+                tracksViewModel.SelectTracksUntil(trackId);
             } else if (args.KeyModifiers == cmdKey) {
-                tracksViewModel.ToggleSelectTrack(track);
+                tracksViewModel.ToggleSelectTrack(trackId);
             } else {
-                tracksViewModel.SelectTrack(track);
+                tracksViewModel.SelectTrack(trackId);
             }
         }
 
@@ -126,76 +121,23 @@ namespace OpenUtau.App.Controls {
             args.Handled = true;
         }
 
-        void SingerButtonClicked(object sender, RoutedEventArgs args) {
+        void InstrumentButtonClicked(object? sender, RoutedEventArgs args) {
             args.Handled = true;
-            ShowSingerFlyout(sender);
+            ShowInstrumentFlyout(sender as Control ?? this);
         }
 
-        void SingerButtonContextRequested(object sender, ContextRequestedEventArgs args) {
+        void PresetButtonClicked(object? sender, RoutedEventArgs args) {
             args.Handled = true;
-            ShowSingerFlyout(sender);
+            ViewModel?.OpenInstrumentPresetDialog();
         }
 
-        void ShowSingerFlyout(object sender) {
+        void ShowInstrumentFlyout(Control anchor) {
             if (ViewModel == null) {
                 return;
             }
             try {
-                Control anchor = SingerButton;
-                if (sender != SingerButton) {
-                    // Opened from the "⋯" flyout: close it and anchor to its button instead of stacking flyouts.
-                    MoreButton.Flyout?.Hide();
-                    anchor = MoreButton;
-                }
-                var viewModel = new SingerFlyoutViewModel(() => ViewModel.Singer, ViewModel.SelectSingerCommand);
-                var content = new SingerFlyout() { DataContext = viewModel };
-                var flyout = new Flyout() {
-                    Content = content,
-                    Placement = PlacementMode.BottomEdgeAlignedLeft,
-                    ShowMode = FlyoutShowMode.Standard,
-                };
-                flyout.FlyoutPresenterClasses.Add("singerFlyout");
-                viewModel.CloseRequested += flyout.Hide;
-                flyout.Opened += (_, _) => DocManager.Inst.AddSubscriber(viewModel);
-                flyout.Closed += (_, _) => DocManager.Inst.RemoveSubscriber(viewModel);
-                content.FitToScreen(anchor);
-                flyout.ShowAt(anchor);
-            } catch (Exception e) {
-                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
-            }
-        }
-
-        void InstrumentButtonClicked(object sender, RoutedEventArgs args) {
-            args.Handled = true;
-            ShowInstrumentFlyout(sender);
-        }
-
-        void InstrumentButtonContextRequested(object sender, ContextRequestedEventArgs args) {
-            args.Handled = true;
-            ShowInstrumentFlyout(sender);
-        }
-
-        void FlagsButtonClicked(object sender, RoutedEventArgs args) {
-            args.Handled = true;
-            ViewModel?.OpenInstrumentSettings();
-        }
-
-        void ShowInstrumentFlyout(object sender) {
-            if (ViewModel == null) {
-                return;
-            }
-            try {
-                Control anchor = InstrumentButton;
-                if (sender != InstrumentButton) {
-                    // Opened from the "⋯" flyout or the source-type row: close the
-                    // small flyout and anchor to a stable control instead of stacking.
-                    MoreButton.Flyout?.Hide();
-                    anchor = sender == SourceButton ? SourceButton : MoreButton;
-                }
                 var viewModel = new InstrumentFlyoutViewModel(() => ViewModel.Instrument, ViewModel.SelectInstrumentCommand);
                 var content = new InstrumentFlyout() { DataContext = viewModel };
-                // Open towards the larger side of the anchor so the picker stays on
-                // screen for tracks near the bottom (high-DPI / small work areas).
                 bool openAbove = false;
                 var topLevel = TopLevel.GetTopLevel(anchor);
                 var screen = topLevel?.Screens?.ScreenFromVisual(anchor);
@@ -213,7 +155,6 @@ namespace OpenUtau.App.Controls {
                     Placement = openAbove ? PlacementMode.TopEdgeAlignedLeft : PlacementMode.BottomEdgeAlignedLeft,
                     ShowMode = FlyoutShowMode.Standard,
                 };
-                flyout.FlyoutPresenterClasses.Add("singerFlyout");
                 viewModel.CloseRequested += flyout.Hide;
                 content.FitToScreen(anchor);
                 flyout.ShowAt(anchor);
@@ -222,27 +163,6 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        void PhonemizerButtonClicked(object sender, RoutedEventArgs args) {
-            ViewModel?.RefreshPhonemizers();
-            PhonemizersMenu.Open((Control)sender);
-            args.Handled = true;
-        }
-
-        void PhonemizerButtonContextRequested(object sender, ContextRequestedEventArgs args) {
-            args.Handled = true;
-        }
-
-        void RendererButtonClicked(object sender, RoutedEventArgs args) {
-            ViewModel?.RefreshRenderers();
-            if (ViewModel?.RenderersMenuItems?.Count > 0) {
-                RenderersMenu.Open((Control)sender);
-            }
-            args.Handled = true;
-        }
-
-        void RendererButtonContextRequested(object sender, ContextRequestedEventArgs args) {
-            args.Handled = true;
-        }
 
         void VolumeFaderPointerPressed(object sender, PointerPressedEventArgs args) {
             if (args.GetCurrentPoint((Visual?)sender).Properties.IsRightButtonPressed && ViewModel != null) {
@@ -270,13 +190,6 @@ namespace OpenUtau.App.Controls {
                 ViewModel.Pan = 0;
             }
             args.Handled = true;
-        }
-
-        void TrackSettingsButtonClicked(object sender, RoutedEventArgs args) {
-            // Vocal -> vocal properties (singer, phonemizer, renderer, graph, common
-            // track fields); Instrument -> instrument properties & flags. Vocal
-            // tracks can open this even before a singer has been selected.
-            ViewModel?.OpenProperties();
         }
 
         void VolumePointerPressed(object sender, PointerPressedEventArgs args) {
@@ -338,19 +251,18 @@ namespace OpenUtau.App.Controls {
             if (e.InitialPressMouseButton == MouseButton.Left && canvas != null) {
                 Cursor = null;
                 Point point = e.GetPosition(canvas);
-                int tracksMaxIdx = DocManager.Inst.Project.tracks.Count - 1;
+                int tracksMaxIdx = DocManager.Inst.ProjectDoc.Tracks.Length - 1;
                 double sizeHidden = Math.Abs(Offset.Y);
-                if (track != null) {
+                if (DocManager.Inst.ProjectDoc.TryGetTrack(trackId, out var td)) {
                     bool isAboveCenter = Canvas.GetTop(this) + TrackHeight / 2 > point.Y;
                     int position = (int) Math.Round((sizeHidden + point.Y - (isAboveCenter ? 0 : TrackHeight)) / TrackHeight);
                     int idx = Math.Clamp(position, 0, tracksMaxIdx);
 
-                    if (track.TrackNo != idx) {
+                    if (td.TrackNo != idx) {
                         DocManager.Inst.StartUndoGroup("command.track.order");
-                        DocManager.Inst.ExecuteCmd(new SetTrackNoCommand(DocManager.Inst.Project, track, idx));
+                        DocManager.Inst.ExecuteCmd(new SetTrackNoCommand(trackId, td.TrackNo, idx));
                         DocManager.Inst.EndUndoGroup();
                     }
-
                 }
                 if (canvas.TrackMover != null) {
                     canvas.TrackMover.IsVisible = false;
@@ -365,11 +277,11 @@ namespace OpenUtau.App.Controls {
             if (pointer.Properties.IsLeftButtonPressed && e.Pointer.Captured == control && canvas?.TrackMover != null) {
                 canvas.TrackMover.IsVisible = true;
                 Cursor = ViewConstants.cursorSizeNS;
-                double maxHeight = DocManager.Inst.Project.tracks.Count * TrackHeight;
+                double maxHeight = DocManager.Inst.ProjectDoc.Tracks.Length * TrackHeight;
                 Point point = e.GetPosition(canvas);
                 double offset = Math.Abs(Offset.Y);
                 double leftOver = offset % TrackHeight;
-                if (track != null) {
+                if (trackId != Guid.Empty) {
                     double position = Math.Round((point.Y + leftOver) / TrackHeight) * TrackHeight;
                     double finalPos = Math.Clamp(position - leftOver, -leftOver, maxHeight - offset);
                     Canvas.SetTop(canvas.TrackMover, finalPos);

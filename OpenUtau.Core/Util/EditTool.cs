@@ -9,19 +9,12 @@ namespace OpenUtau.Core.Util {
         PenTool = 10,
         PenPlusTool = 11,
         EraserTool = 20,
-        KnifeTool = 30,
-        PitchPointTool = 40,
-        DrawPitchTool = 50,
-        PitchLineTool = 60,
-        PitchSCurveTool = 70,
-        PitchSineWaveTool = 80,
-        PitchSmoothenTool = 90
+        KnifeTool = 30
     }
 
     public class EditTool {
         public int BaseTool { get; set; } = 1;
         public int PenToolVariation { get; set; } = 0;
-        public bool OverwritePitch { get; set; } = false;
 
         [JsonIgnore]
         public EditTools CurrentTool {
@@ -34,7 +27,6 @@ namespace OpenUtau.Core.Util {
                 }
             }
         }
-        [JsonIgnore] public bool IsPitchTool => BaseTool >= 5 && BaseTool <= 9;
         public bool IsMatch(IEnumerable<EditTools> tools) => tools.Contains(CurrentTool);
     }
 }

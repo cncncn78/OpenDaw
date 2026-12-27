@@ -30,7 +30,6 @@
 
   <Color x:Key="TickLineColor">#615B73</Color>
   <Color x:Key="BarNumberColor">#B0ABBC</Color>
-  <Color x:Key="FinalPitchColor">#C0BACD</Color>
   <Color x:Key="TrackBackgroundAltColor">#302C38</Color>
   
   <Color x:Key="WarningColor">#433519</Color>

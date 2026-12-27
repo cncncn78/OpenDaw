@@ -1,14 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using OpenUtau.Core.Render;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 
 namespace OpenUtau.Core {
     public class UNotification : UCommand {
-        public UProject project;
-        public UPart part;
-        public override void Execute() { }
-        public override void Unexecute() { }
         public override string ToString() => "Notification";
     }
 
@@ -92,18 +87,19 @@ namespace OpenUtau.Core {
 
     public class LoadPartNotification : UNotification {
         public readonly int tick;
-        public LoadPartNotification(UPart part, UProject project, int tick) {
-            this.part = part;
-            this.project = project;
+        public readonly Guid PartId;
+        public LoadPartNotification(Guid partId, int tick) {
+            PartId = partId;
             this.tick = tick;
         }
         public override string ToString() => "Load part";
     }
 
     public class LoadProjectNotification : UNotification {
-        public LoadProjectNotification(UProject project) {
+        public LoadProjectNotification(ProjectDoc project) {
             this.project = project;
         }
+        public readonly ProjectDoc project;
         public override string ToString() => "Load project";
     }
 
@@ -117,26 +113,6 @@ namespace OpenUtau.Core {
 
     public class ValidateProjectNotification : UNotification {
         public override string ToString() => "Validate Project";
-    }
-
-    public class PhonemizedNotification : UNotification {
-        public readonly UVoicePart part;
-        public PhonemizedNotification(UVoicePart part) {
-            this.part = part;
-        }
-        public override string ToString() => "Phonemized";
-    }
-
-    public class SelectExpressionNotification : UNotification {
-        public string ExpKey;
-        public bool UpdateShadow;
-        public int SelectorIndex;
-        public SelectExpressionNotification(string expKey, int index, bool updateShadow) {
-            ExpKey = expKey;
-            SelectorIndex = index;
-            UpdateShadow = updateShadow;
-        }
-        public override string ToString() => $"Select expression {ExpKey}";
     }
 
     // Notification for UI to move PlayPosMarker
@@ -253,43 +229,6 @@ namespace OpenUtau.Core {
         public override string ToString() => $"Solo track {solo}";
     }
 
-    public class SingersChangedNotification : UNotification {
-        public SingersChangedNotification() { }
-        public override string ToString() => "Singers changed.";
-    }
-
-    public class SingersRefreshedNotification : UNotification {
-        public readonly USinger? singer;
-        public SingersRefreshedNotification() { }
-        public SingersRefreshedNotification(USinger singer) {
-            this.singer = singer;
-        }
-        public override string ToString() => "Singers refreshed.";
-    }
-
-    public class VoiceColorRemappingNotification : UNotification {
-        public int TrackNo;
-        public bool Validate;
-        /// <summary>
-        /// Remap when the singer's voice color changes. Or use when the user intentionally wants to remap.
-        /// </summary>
-        /// <param name="trackNo">Track number for remapping the singer. When -1, checks whether remapping is required for all tracks.</param>
-        /// <param name="validate">When verifying if the color lineup has changed, set to true; when forcing remapping even if no changes occur, set to false.</param>
-        public VoiceColorRemappingNotification(int trackNo, bool validate) {
-            TrackNo = trackNo;
-            Validate = validate;
-        }
-        public override string ToString() => "Voice color remapping.";
-    }
-
-    public class OtoChangedNotification : UNotification {
-        public readonly bool external;
-        public OtoChangedNotification(bool external = false) {
-            this.external = external;
-        }
-        public override string ToString() => "Oto changed.";
-    }
-
     public class WillRemoveTrackNotification : UNotification {
         public int TrackNo;
         public WillRemoveTrackNotification(int trackNo) {
@@ -299,66 +238,14 @@ namespace OpenUtau.Core {
     }
 
     public class FocusNoteNotification : UNotification {
-        public readonly UNote note;
-        public FocusNoteNotification(UPart part, UNote note) {
-            this.part = part;
-            this.note = note;
+        public Guid PartId { get; }
+        public Guid NoteId { get; }
+        public FocusNoteNotification(Guid partId, Guid noteId) {
+            PartId = partId;
+            NoteId = noteId;
         }
-        public override string ToString() => $"Focus note {note.lyric} at {note.position}.";
+        public override string ToString() => $"Focus note {NoteId} in part {PartId}.";
     }
 
-    public class PreRenderNotification : UNotification {
-        public readonly int focusTick;
 
-        public PreRenderNotification(UPart part = null, int focusTick = -1) {
-            this.part = part;
-            this.focusTick = focusTick;
-        }
-
-        public override string ToString() => "Pre-render notification.";
-    }
-
-    public class PartRenderedNotification : UNotification {
-        public PartRenderedNotification(UVoicePart part) {
-            this.part = part;
-        }
-        public override string ToString() => "Part rendered.";
-    }
-
-    public class RealCurvesUpdatedNotification : UNotification {
-        public readonly IReadOnlyList<RealCurveUpdate> updates;
-        public override bool Silent => true;
-        public RealCurvesUpdatedNotification(UVoicePart part, IReadOnlyList<RealCurveUpdate> updates) {
-            this.part = part;
-            this.updates = updates;
-        }
-        public override string ToString() => "Real curves updated.";
-    }
-
-    public class RealCurveCoverageNotification : UNotification {
-        public readonly IReadOnlyList<(int start, int end)> ranges;
-        public override bool Silent => true;
-        public RealCurveCoverageNotification(UVoicePart part, IReadOnlyList<(int start, int end)> ranges) {
-            this.part = part;
-            this.ranges = ranges;
-        }
-        public override string ToString() => "Real curve coverage.";
-    }
-
-    public class GotoOtoNotification : UNotification {
-        public readonly USinger? singer;
-        public readonly UOto? oto;
-        public GotoOtoNotification(USinger? singer, UOto? oto) {
-            this.singer = singer;
-            this.oto = oto;
-        }
-        public override string ToString() => "Goto oto.";
-    }
-
-    public class NotePresetChangedNotification : UNotification {
-        public NotePresetChangedNotification() {
-
-        }
-        public override string ToString() => "Note preset changed.";
-    }
 }

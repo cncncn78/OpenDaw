@@ -6,7 +6,6 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.RegularExpressions;
-using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using Serilog;
 
@@ -17,8 +16,8 @@ namespace OpenUtau.Core {
             RootPath = Path.GetDirectoryName(Assembly.GetEntryAssembly().Location);
             if (OS.IsMacOS()) {
                 string userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                DataPath = Path.Combine(userHome, "Library", "OpenUtau");
-                CachePath = Path.Combine(userHome, "Library", "Caches", "OpenUtau");
+                DataPath = Path.Combine(userHome, "Library", "DAWNOU");
+                CachePath = Path.Combine(userHome, "Library", "Caches", "DAWNOU");
                 HomePathIsAscii = true;
                 try {
                     // Deletes old cache.
@@ -33,16 +32,16 @@ namespace OpenUtau.Core {
                 if (string.IsNullOrEmpty(dataHome)) {
                     dataHome = Path.Combine(userHome, ".local", "share");
                 }
-                DataPath = Path.Combine(dataHome, "OpenUtau");
+                DataPath = Path.Combine(dataHome, "DAWNOU");
                 string cacheHome = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
                 if (string.IsNullOrEmpty(cacheHome)) {
                     cacheHome = Path.Combine(userHome, ".cache");
                 }
-                CachePath = Path.Combine(cacheHome, "OpenUtau");
+                CachePath = Path.Combine(cacheHome, "DAWNOU");
                 HomePathIsAscii = true;
                 AppImagePath = Environment.GetEnvironmentVariable("APPIMAGE");
                 if (File.Exists(AppImagePath)) {
-                    IsAppImage = Environment.GetEnvironmentVariable("IS_OPENUTAU_APPIMAGE").Equals("true");
+                    IsAppImage = Environment.GetEnvironmentVariable("IS_DAWNOU_APPIMAGE").Equals("true");
                 }
             } else {
                 // AppContext.BaseDirectory correctly resolves to the application's output
@@ -55,7 +54,7 @@ namespace OpenUtau.Core {
                     DataPath = appDir;
                 } else {
                     string dataHome = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
-                    DataPath = Path.Combine(dataHome, "OpenUtau");
+                    DataPath = Path.Combine(dataHome, "DAWNOU");
                 }
                 CachePath = Path.Combine(DataPath, "Cache");
                 HomePathIsAscii = true;
@@ -77,63 +76,26 @@ namespace OpenUtau.Core {
         public bool IsInstalled { get; private set; }
         public bool IsAppImage { get; private set; }
         public string AppImagePath { get; private set; }
-        public string SingersPathOld => Path.Combine(DataPath, "Content", "Singers");
-        public string SingersPath => Path.Combine(DataPath, "Singers");
-        public string AdditionalSingersPath => Preferences.Default.AdditionalSingerPath;
-        public string SingersInstallPath => Preferences.Default.InstallToAdditionalSingersPath
-            && !string.IsNullOrEmpty(Preferences.Default.AdditionalSingerPath)
-                ? AdditionalSingersPath
-                : SingersPath;
-        public string ResamplersPath => Path.Combine(DataPath, "Resamplers");
-        public string WavtoolsPath => Path.Combine(DataPath, "Wavtools");
         public string DependencyPath => Path.Combine(DataPath, "Dependencies");
-        public string PluginsPath => Path.Combine(DataPath, "Plugins");
-        /// <summary>Dedicated instrument folder, a sibling of Singers / Resamplers / Wavtools.</summary>
-        public string InstrumentsPath => Path.Combine(DataPath, "Instruments");
-        public string InstrumentsVst3Path => Path.Combine(InstrumentsPath, "VST3");
-        public string InstrumentsVst2Path => Path.Combine(InstrumentsPath, "VST");
-        public string InstrumentsSoundFontsPath => Path.Combine(InstrumentsPath, "SoundFonts");
-        public string DictionariesPath => Path.Combine(DataPath, "Dictionaries");
         public string TemplatesPath => Path.Combine(DataPath, "Templates");
         public string LogsPath => Path.Combine(DataPath, "Logs");
         public string LogFilePath => Path.Combine(DataPath, "Logs", "log.txt");
         public string PrefsFilePath => Path.Combine(DataPath, "prefs.json");
         public string ThemesPath => Path.Combine(DataPath, "Themes");
-        public string NotePresetsFilePath => Path.Combine(DataPath, "notepresets.json");
         public string BackupsPath => Path.Combine(DataPath, "Backups");
-
-        public List<string> SingersPaths {
-            get {
-                var list = new List<string> { SingersPath };
-                if (Directory.Exists(SingersPathOld)) {
-                    list.Add(SingersPathOld);
-                }
-                if (Directory.Exists(AdditionalSingersPath)) {
-                    list.Add(AdditionalSingersPath);
-                }
-                return list.Distinct().ToList();
-            }
-        }
+        public string InstrumentsPath => Path.Combine(DataPath, "Instruments");
+        public string InstrumentsVst3Path => Path.Combine(InstrumentsPath, "VST3");
+        public string InstrumentsVst2Path => Path.Combine(InstrumentsPath, "VST");
+        public string InstrumentsSoundFontsPath => Path.Combine(InstrumentsPath, "SoundFonts");
 
         Regex invalid = new Regex("[\\x00-\\x1f<>:\"/\\\\|?*]|^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]|CLOCK\\$)(\\.|$)|[\\.]$", RegexOptions.IgnoreCase);
 
-        public string GetPartSavePath(string exportPath, string partName, int partNo) {
-            var dir = Path.GetDirectoryName(exportPath);
-            Directory.CreateDirectory(dir);
-            var filename = Path.GetFileNameWithoutExtension(exportPath);
-            var name = invalid.Replace(partName, "_");
-            if (DocManager.Inst.Project.parts.FindAll(p => p is UVoicePart).Count(p => p.DisplayName == partName) > 1) {
-                name += $"_{partNo:D2}";
-            }
-            return Path.Combine(dir, $"{filename}_{name}.ust");
-        }
-
-        public string GetExportPath(string exportPath, UTrack track) {
+        public string GetExportPath(string exportPath, Doc.TrackDoc track, Doc.ProjectDoc doc) {
             var dir = Path.GetDirectoryName(exportPath);
             Directory.CreateDirectory(dir);
             var filename = Path.GetFileNameWithoutExtension(exportPath);
             var trackName = invalid.Replace(track.TrackName, "_");
-            if (DocManager.Inst.Project.tracks.Count(t => t.TrackName == track.TrackName) > 1) {
+            if (doc.Tracks.Count(t => t.TrackName == track.TrackName) > 1) {
                 trackName += $"_{track.TrackNo:D2}";
             }
             return Path.Combine(dir, $"{filename}_{trackName}.wav");
@@ -159,8 +121,6 @@ namespace OpenUtau.Core {
             OpenUtau.Core.PlaybackManager.Inst.StopPlayback();
             // Drop the slot registry's cache and session: everything below is re-rendered.
             OpenUtau.Core.PlaybackManager.Inst.MixPlanner.Clear();
-        OpenUtau.Core.Instruments.InstrumentRenderCache.Clear();
-            OpenUtau.Core.DocManager.Inst.ExecuteCmd(new OpenUtau.Core.WaveformReadyNotification());
         }
 
         readonly static string[] sizes = { "B", "KB", "MB", "GB", "TB", "PB", "EB" };

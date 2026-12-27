@@ -6,7 +6,7 @@
         x:DataType="local:TimeSignatureDialog"
         mc:Ignorable="d"
         x:Class="OpenUtau.App.Views.TimeSignatureDialog"
-        Icon="/Assets/open-utau.ico"
+        Icon="/Assets/DAWNOU.ico"
         Title="{DynamicResource dialogs.timesig.caption}"
         Height="100" Width="320" WindowStartupLocation="CenterOwner">
   <StackPanel VerticalAlignment="Center" Margin="{Binding $parent[Window].WindowDecorationMargin}">

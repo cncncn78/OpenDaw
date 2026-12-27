@@ -9,7 +9,7 @@ set -euo pipefail
 
 APP_PATH="$1"
 ICON_SOURCE="$2"
-ICON_ASSET_NAME="${3:-OpenUtau}"
+ICON_ASSET_NAME="${3:-DAWNOU}"
 
 if [ ! -d "$ICON_SOURCE" ]; then
     echo "No Icon Composer source at $ICON_SOURCE — skipping Liquid Glass icon."

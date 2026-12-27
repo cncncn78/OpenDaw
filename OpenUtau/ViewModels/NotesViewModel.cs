@@ -1,9 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Numerics;
-using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -13,9 +12,9 @@ using DynamicData;
 using DynamicData.Binding;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
+using OpenUtau.Core.Execution;
 using OpenUtau.Core.Util;
-using OpenUtau.ViewModels;
 using ReactiveUI;
 using ReactiveUI.Primitives;
 using ReactiveUI.SourceGenerators;
@@ -24,19 +23,55 @@ using static ReactiveUI.Primitives.SubscribeExtensions;
 
 namespace OpenUtau.App.ViewModels {
     public class NotesRefreshEvent { }
-    public class RealCurveRefreshEvent { }
     public class NotesSelectionEvent {
-        public readonly UNote[] selectedNotes;
-        public readonly UNote[] tempSelectedNotes;
+        public readonly HashSet<Guid> selectedNoteIds;
+        public readonly HashSet<Guid> tempSelectedNoteIds;
         public NotesSelectionEvent(NoteSelectionViewModel selection) {
-            selectedNotes = selection.ToArray();
-            tempSelectedNotes = selection.TempSelectedNotes.ToArray();
+            selectedNoteIds = new HashSet<Guid>(selection.SelectedIds);
+            tempSelectedNoteIds = new HashSet<Guid>(selection.TempSelectedIds);
         }
     }
 
     public partial class NotesViewModel : ViewModelBase, ICmdSubscriber {
         [Reactive] public partial Rect Bounds { get; set; }
-        public int TickCount => Part?.Duration ?? 480 * 4;
+        public VoicePartDoc? CurrentPartDoc =>
+            PartId is Guid id && DocManager.Inst.ProjectDoc.TryGetVoicePart(id, out var vp) ? vp : null;
+
+        /// <summary>
+        /// The ticks the piano roll can scroll over: the whole track of the open part, from the project
+        /// start to the end of its last voice part. Ticks in the piano roll stay relative to the open part.
+        /// </summary>
+        public int TickCount => CurrentPartDoc == null ? 480 * 4 : TrackEnd;
+        int TrackEnd {
+            get {
+                var open = CurrentPartDoc;
+                if (open == null) {
+                    return 480 * 4;
+                }
+                int maxEnd = open.End;
+                foreach (var other in OtherPartsOnTrack) {
+                    if (other.End > maxEnd) {
+                        maxEnd = other.End;
+                    }
+                }
+                return maxEnd;
+            }
+        }
+        /// <summary>The voice parts on the open part's track other than the open part.</summary>
+        public IEnumerable<VoicePartDoc> OtherPartsOnTrack {
+            get {
+                var open = CurrentPartDoc;
+                if (open == null) {
+                    yield break;
+                }
+                var parts = DocManager.Inst.ProjectDoc.Parts;
+                for (int i = 0; i < parts.Length; i++) {
+                    if (parts[i] is VoicePartDoc vp && vp.Id != open.Id && vp.TrackNo == open.TrackNo) {
+                        yield return vp;
+                    }
+                }
+            }
+        }
         public int TrackCount => ViewConstants.MaxTone;
         [Reactive] public partial double TickWidth { get; set; }
         public double TrackHeightMin => ViewConstants.NoteHeightMin;
@@ -57,43 +92,23 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool ShowPlaybackNoteBounce { get; set; }
         [Reactive] public partial bool ShowTips { get; set; }
         [Reactive] public partial bool PlayTone { get; set; }
-        [Reactive] public partial bool ShowVibrato { get; set; }
-        [Reactive] public partial bool ShowPitch { get; set; }
-        [Reactive] public partial bool ShowFinalPitch { get; set; }
-        [Reactive] public partial bool LivePitchNormal { get; set; }
-        [Reactive] public partial bool LivePitchFast { get; set; }
-        [Reactive] public partial bool MergeNearbyPhrases { get; set; }
-        [Reactive] public partial bool IsDiffSinger { get; set; }
-        bool livePitchSyncing;
-        [Reactive] public partial bool ShowWaveform { get; set; }
-        [Reactive] public partial bool ShowPhoneme { get; set; }
         [Reactive] public partial bool ShowNoteParams { get; set; }
-        [Reactive] public partial bool ShowExpressions { get; set; }
         [Reactive] public partial bool IsSnapOn { get; set; }
         [Reactive] public partial string SnapDivText { get; set; }
         [Reactive] public partial string KeyText { get; set; }
-        [Reactive] public partial Rect ExpBounds { get; set; }
-        [Reactive] public partial string PrimaryKey { get; set; }
-        [Reactive] public partial bool PrimaryKeyNotSupported { get; set; }
-        [Reactive] public partial bool ShowCurveToolbar { get; set; }
-        [Reactive] public partial string SecondaryKey { get; set; }
-        [Reactive] public partial double ExpTrackHeight { get; set; }
-        [Reactive] public partial double ExpShadowOpacity { get; set; }
-        [Reactive] public partial double ExpHeightMin { get; set; }
-        [Reactive] public partial double ExpHeightMax { get; set; }
-        [Reactive] public partial UVoicePart? Part { get; set; }
-        [Reactive] public partial Bitmap? Avatar { get; set; }
-        [Reactive] public partial Bitmap? Portrait { get; set; }
-        [Reactive] public partial IBrush? PortraitMask { get; set; }
+        [Reactive] public partial Guid? PartId { get; set; }
         [Reactive] public partial string WindowTitle { get; set; } = "Piano Roll";
         [Reactive] public partial SolidColorBrush TrackAccentColor { get; set; } = ThemeManager.GetTrackColor("Blue").AccentColor;
         public double ViewportTicks => viewportTicks.Value;
         public double ViewportTracks => viewportTracks.Value;
         public double SmallChangeX => smallChangeX.Value;
         public double SmallChangeY => smallChangeY.Value;
-        public double HScrollBarMax => Math.Max(0, TickCount - ViewportTicks);
+        /// <summary>The project start, relative to the open part.</summary>
+        public double HScrollBarMin => -(CurrentPartDoc?.Position ?? 0);
+        public double HScrollBarMax => Math.Max(HScrollBarMin, TickCount - (CurrentPartDoc?.Position ?? 0) - ViewportTicks);
+        /// <summary>Limits a tick offset to where the piano roll can scroll.</summary>
+        public double ClampTickOffset(double tickOffset) => Math.Clamp(tickOffset, HScrollBarMin, HScrollBarMax);
         public double VScrollBarMax => Math.Max(0, TrackCount - ViewportTracks);
-        public UProject Project => DocManager.Inst.Project;
         [Reactive] public partial List<MenuItemViewModel> SnapDivs { get; set; }
         [Reactive] public partial List<MenuItemViewModel> Keys { get; set; }
 
@@ -108,19 +123,20 @@ namespace OpenUtau.App.ViewModels {
         private readonly ObservableAsPropertyHelper<double> smallChangeX;
         private readonly ObservableAsPropertyHelper<double> smallChangeY;
 
-        public readonly NoteSelectionViewModel Selection = new NoteSelectionViewModel();
-        public UNote? SelectableNote;
+        public readonly NoteSelectionViewModel Selection;
+        public Guid? SelectableNoteId;
 
         internal NotesViewModelHitTest HitTest;
         private int _lastNoteLength = 480;
         private int playPosTick;
-        private UNote[] playbackNotes = Array.Empty<UNote>();
-        private string? portraitSource;
-        private readonly object portraitLock = new object();
+        private PlaybackNote[] playbackNotes = Array.Empty<PlaybackNote>();
+        private int[] playbackPrefixMaxRight = Array.Empty<int>();
         private int userSnapDiv = -2;
-        private int userKey => Project.key;
+        private int userKey => DocManager.Inst.ProjectDoc.Key;
 
         public NotesViewModel() {
+            Selection = new NoteSelectionViewModel(() => PartId);
+            Selection.Changed += () => MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
             SnapDivs = new List<MenuItemViewModel>();
             SetSnapUnitCommand = ReactiveCommand.Create<int>(div => {
                 userSnapDiv = div;
@@ -129,9 +145,9 @@ namespace OpenUtau.App.ViewModels {
 
             Keys = new List<MenuItemViewModel>();
             SetKeyCommand = ReactiveCommand.Create<int>(key => {
-                DocManager.Inst.StartUndoGroup("command.project.key");
-                DocManager.Inst.ExecuteCmd(new KeyCommand(Project, key));
-                DocManager.Inst.EndUndoGroup();
+                DocManager.Inst.ExecuteDocEdit(
+                    doc => Core.Doc.ProjectDocReducers.SetKey(doc, key),
+                    nameKey: "command.project.key");
                 UpdateKey();
             });
 
@@ -162,64 +178,30 @@ namespace OpenUtau.App.ViewModels {
                 .Subscribe(tickOffset => {
                     SetPlayPos(DocManager.Inst.playPosTick, false);
                 });
-            this.WhenAnyValue(x => x.ExpBounds, x => x.PrimaryKey)
-                .Subscribe(t => {
-                    UExpressionDescriptor? descriptor = null;
-                    if (t.Item2 != null) {
-                        UExpressionDescriptor trackDesc = default!;
-                        bool hasTrackDesc = Part != null && Project.tracks[Part.trackNo]
-                            .TryGetExpDescriptor(Project, t.Item2, out trackDesc);
-                        if (hasTrackDesc) {
-                            descriptor = trackDesc;
-                        } else if (Project.expressions.TryGetValue(t.Item2, out var projDesc)) {
-                            descriptor = projDesc;
-                        }
-                    }
-                    if (descriptor != null) {
-                        if (descriptor.type == UExpressionType.Options) {
-                            int numOptions = Math.Max(descriptor.options.Length, 1);
-                            ExpTrackHeight = t.Item1.Height / numOptions;
-                            ExpShadowOpacity = 0;
-                        } else {
-                            ExpTrackHeight = 0;
-                        }
-                        ShowCurveToolbar = descriptor.type == UExpressionType.Curve;
-                    } else {
-                        ExpTrackHeight = 0;
-                        ExpShadowOpacity = 0.3;
-                        ShowCurveToolbar = false;
-                    }
-                });
-            this.WhenAnyValue(x => x.Project)
-                .Subscribe(project => {
-                    if (project == null) {
-                        return;
-                    }
-                    SnapDivs.Clear();
-                    SnapDivs.Add(new MenuItemViewModel {
-                        Header = ThemeManager.GetString("pianoroll.toggle.snap.auto"),
-                        Command = SetSnapUnitCommand,
-                        CommandParameter = -2,
-                    });
-                    SnapDivs.Add(new MenuItemViewModel {
-                        Header = ThemeManager.GetString("pianoroll.toggle.snap.autotriplet"),
-                        Command = SetSnapUnitCommand,
-                        CommandParameter = -3,
-                    });
-                    SnapDivs.AddRange(MusicMath.GetSnapDivs(project.resolution)
-                        .Select(div => new MenuItemViewModel {
-                            Header = $"1/{div}",
-                            Command = SetSnapUnitCommand,
-                            CommandParameter = div,
-                        }));
-                    Keys.Clear();
-                    Keys.AddRange(MusicMath.KeysInOctave
-                        .Select((key, index) => new MenuItemViewModel {
-                            Header = $"1={key.Item1}",
-                            Command = SetKeyCommand,
-                            CommandParameter = index,
-                        }));
-                });
+            SnapDivs.Clear();
+            SnapDivs.Add(new MenuItemViewModel {
+                Header = ThemeManager.GetString("pianoroll.toggle.snap.auto"),
+                Command = SetSnapUnitCommand,
+                CommandParameter = -2,
+            });
+            SnapDivs.Add(new MenuItemViewModel {
+                Header = ThemeManager.GetString("pianoroll.toggle.snap.autotriplet"),
+                Command = SetSnapUnitCommand,
+                CommandParameter = -3,
+            });
+            SnapDivs.AddRange(MusicMath.GetSnapDivs(DocManager.Inst.ProjectDoc.Resolution)
+                .Select(div => new MenuItemViewModel {
+                    Header = $"1/{div}",
+                    Command = SetSnapUnitCommand,
+                    CommandParameter = div,
+                }));
+            Keys.Clear();
+            Keys.AddRange(MusicMath.KeysInOctave
+                .Select((key, index) => new MenuItemViewModel {
+                    Header = $"1={key.Item1}",
+                    Command = SetKeyCommand,
+                    CommandParameter = index,
+                }));
 
             ShowTips = Preferences.Default.ShowTips;
             IsSnapOn = true;
@@ -232,85 +214,6 @@ namespace OpenUtau.App.ViewModels {
                  Preferences.Default.PlayTone = playTone;
                  Preferences.Save();
              });
-            ApplyLivePitchModeFromPreferences();
-            this.WhenAnyValue(x => x.LivePitchNormal)
-                .Subscribe(checkedNormal => {
-                    if (livePitchSyncing) {
-                        return;
-                    }
-                    if (checkedNormal) {
-                        SetLivePitchMode(LivePitchMode.Normal);
-                    } else if (Preferences.Default.RealTimePitchMode == (int)LivePitchMode.Normal) {
-                        SetLivePitchMode(LivePitchMode.Off);
-                    }
-                });
-            this.WhenAnyValue(x => x.LivePitchFast)
-                .Subscribe(checkedFast => {
-                    if (livePitchSyncing) {
-                        return;
-                    }
-                    if (checkedFast) {
-                        SetLivePitchMode(LivePitchMode.Fast);
-                    } else if (Preferences.Default.RealTimePitchMode == (int)LivePitchMode.Fast) {
-                        SetLivePitchMode(LivePitchMode.Off);
-                    }
-                });
-            MergeNearbyPhrases = Preferences.Default.DiffSingerMergeNearbyPhrases;
-            this.WhenAnyValue(x => x.MergeNearbyPhrases)
-                .Subscribe(merge => {
-                    // The reactive idiom echoes the initial value on subscribe;
-                    // skip it so startup does not re-validate the project.
-                    if (Preferences.Default.DiffSingerMergeNearbyPhrases == merge) {
-                        return;
-                    }
-                    Preferences.Default.DiffSingerMergeNearbyPhrases = merge;
-                    Preferences.Save();
-                    // Phrase grouping is baked in at validate time, so re-validate
-                    // to re-group every DiffSinger part, then let the background
-                    // (pre-)render pick up the new phrase hashes.
-                    DocManager.Inst.ExecuteCmd(new ValidateProjectNotification());
-                    DocManager.Inst.ExecuteCmd(new PreRenderNotification());
-                });
-            ShowVibrato = Preferences.Default.ShowVibrato;
-            this.WhenAnyValue(x => x.ShowVibrato)
-            .Subscribe(showVibrato => {
-                Preferences.Default.ShowVibrato = showVibrato;
-                Preferences.Save();
-            });
-            ShowPitch = Preferences.Default.ShowPitch;
-            this.WhenAnyValue(x => x.ShowPitch)
-            .Subscribe(showPitch => {
-                Preferences.Default.ShowPitch = showPitch;
-                Preferences.Save();
-            });
-            ShowFinalPitch = Preferences.Default.ShowFinalPitch;
-            this.WhenAnyValue(x => x.ShowFinalPitch)
-            .Subscribe(showFinalPitch => {
-                Preferences.Default.ShowFinalPitch = showFinalPitch;
-                Preferences.Save();
-            });
-            ShowWaveform = Preferences.Default.ShowWaveform;
-            this.WhenAnyValue(x => x.ShowWaveform)
-            .Subscribe(showWaveform => {
-                Preferences.Default.ShowWaveform = showWaveform;
-                Preferences.Save();
-            });
-            ShowPhoneme = Preferences.Default.ShowPhoneme;
-            this.WhenAnyValue(x => x.ShowPhoneme)
-            .Subscribe(showPhoneme => {
-                Preferences.Default.ShowPhoneme = showPhoneme;
-                Preferences.Save();
-            });
-            ShowExpressions = Preferences.Default.ShowExpressions;
-            this.WhenAnyValue(x => x.ShowExpressions)
-            .Subscribe(showExpressions => {
-                ExpHeightMin = showExpressions
-                    ? ViewConstants.ExpHeightMin : 0;
-                ExpHeightMax = showExpressions
-                    ? ViewConstants.ExpHeightMax : 0;
-                Preferences.Default.ShowExpressions = showExpressions;
-                Preferences.Save();
-            });
             ShowNoteParams = Preferences.Default.ShowNoteParams;
             this.WhenAnyValue(x => x.ShowNoteParams)
             .Subscribe(showNoteParams => {
@@ -327,17 +230,9 @@ namespace OpenUtau.App.ViewModels {
                 Preferences.Default.ShowTips = false;
                 Preferences.Save();
             }
-            PrimaryKey = Core.Format.Ustx.VEL;
-            SecondaryKey = Core.Format.Ustx.VOL;
 
             HitTest = new NotesViewModelHitTest(this);
             DocManager.Inst.AddSubscriber(this);
-
-            ObservableMixins.WhereNotNull(this.WhenAnyValue(x => x.Part))
-                .Subscribe(p => {
-                    MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(p));
-                    PublishPianoRollViewport();
-                });
 
             this.WhenAnyValue(x => x.TickOffset, x => x.ViewportTicks, x => x.Bounds)
                 .Subscribe(_ => PublishPianoRollViewport());
@@ -346,17 +241,14 @@ namespace OpenUtau.App.ViewModels {
                 .Subscribe(e => {
                     switch (e.refreshItem) {
                         case "Part":
-                            if (Part == null || Project == null) {
+                            if (PartId is not Guid pid) {
                                 UnloadPart();
                             } else {
-                                LoadPart(Part, Project);
+                                LoadPart(pid);
                             }
                             break;
-                        case "Portrait":
-                            LoadPortrait(Part, Project);
-                            break;
                         case "TrackColor":
-                            LoadTrackColor(Part, Project);
+                            LoadTrackColor(PartId);
                             break;
                         case "PlaybackNoteHighlight":
                             ShowPlaybackNoteHighlight = Preferences.Default.ShowPlaybackNoteHighlight;
@@ -365,15 +257,6 @@ namespace OpenUtau.App.ViewModels {
                             ShowPlaybackNoteBounce = Preferences.Default.ShowPlaybackNoteBounce;
                             break;
                     }
-                });
-            MessageBus.Current.Listen<CurveSelectionEvent>()
-                .Subscribe(e => {
-                    Selection.SelectNone();
-                    MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
-                });
-            MessageBus.Current.Listen<CurveCopyEvent>()
-                .Subscribe(e => {
-                    DocManager.Inst.NotesClipboard?.Clear();
                 });
         }
 
@@ -384,7 +267,7 @@ namespace OpenUtau.App.ViewModels {
                 return;
             }
             MusicMath.GetSnapUnit(
-                Project.resolution,
+                DocManager.Inst.ProjectDoc.Resolution,
                 ViewConstants.PianoRollMinTicklineWidth / TickWidth,
                 userSnapDiv % 3 == 0,
                 out int ticks,
@@ -400,7 +283,7 @@ namespace OpenUtau.App.ViewModels {
 
         public void OnXZoomed(Point position, double delta) {
             bool recenter = true;
-            if (TickOffset == 0 && position.X < 0.1) {
+            if (TickOffset == HScrollBarMin && position.X < 0.1) {
                 recenter = false;
             }
             double center = TickOffset + position.X * ViewportTicks;
@@ -411,7 +294,7 @@ namespace OpenUtau.App.ViewModels {
             double tickOffset = recenter
                     ? center - position.X * ViewportTicks
                     : TickOffset;
-            TickOffset = Math.Clamp(tickOffset, 0, HScrollBarMax);
+            TickOffset = ClampTickOffset(tickOffset);
             Notify();
         }
 
@@ -428,6 +311,7 @@ namespace OpenUtau.App.ViewModels {
 
         private void Notify() {
             this.RaisePropertyChanged(nameof(TickCount));
+            this.RaisePropertyChanged(nameof(HScrollBarMin));
             this.RaisePropertyChanged(nameof(HScrollBarMax));
             this.RaisePropertyChanged(nameof(ViewportTicks));
             this.RaisePropertyChanged(nameof(TrackCount));
@@ -437,7 +321,7 @@ namespace OpenUtau.App.ViewModels {
         }
 
         void PublishPianoRollViewport() {
-            if (Part == null || ViewportTicks <= 0) {
+            if (PartId == null || ViewportTicks <= 0) {
                 MessageBus.Current.SendMessage(new PianoRollViewportChangedEvent(0, 0));
                 return;
             }
@@ -456,7 +340,7 @@ namespace OpenUtau.App.ViewModels {
         public void TickToLineTick(int tick, out int left, out int right) {
             if (SnapTicks.Count == 0) {
                 left = 0;
-                right = Project.resolution;
+                right = DocManager.Inst.ProjectDoc.Resolution;
                 return;
             }
             int index = SnapTicks.BinarySearch(tick + TickOrigin);
@@ -495,172 +379,83 @@ namespace OpenUtau.App.ViewModels {
             return new Size(ticks * TickWidth, tone * TrackHeight);
         }
 
-        public UNote? MaybeAddNote(Point point, bool useLastLength) {
-            if (Part == null) {
+        public Core.Doc.NoteDoc? MaybeAddNote(Point point, bool useLastLength) {
+            if (PartId is not Guid partId) {
                 return null;
             }
-            var project = DocManager.Inst.Project;
             int tone = PointToTone(point);
             if (tone >= ViewConstants.MaxTone || tone < 0) {
                 return null;
             }
-            int snapUnit = project.resolution * 4 / SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
             int tick = PointToTick(point);
+            // The piano roll also shows the track before the open part, where its notes can't go.
+            if (tick < 0) {
+                return null;
+            }
             int snappedTick = (int)Math.Floor((double)tick / snapUnit) * snapUnit;
-            UNote note = project.CreateNote(tone, snappedTick,
+            var note = Core.Doc.NoteDoc.CreateDefault(tone, snappedTick,
                 useLastLength ? _lastNoteLength : IsSnapOn ? snapUnit : 15);
-            DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, note));
+            DocManager.Inst.ExecuteCmd(new AddNoteCommand(partId, note));
             return note;
         }
 
-        private void LoadPart(UPart part, UProject project) {
-            if (!(part is UVoicePart)) {
+        private void LoadPart(Guid partId) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (!doc.TryGetVoicePart(partId, out var vp)) {
                 return;
             }
             UnloadPart();
-            Part = part as UVoicePart;
+            PartId = vp.Id;
+            MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(vp.Id));
+            PublishPianoRollViewport();
             OnPartModified();
-            RebuildPlaybackNoteIndex();
-            LoadPortrait(part, project);
-            LoadWindowTitle(part, project);
-            LoadTrackColor(part, project);
+            LoadWindowTitle(partId);
+            LoadTrackColor(partId);
             UpdateKey();
         }
 
-        //If PortraitHeight is 0, the default behaviour is resizing any image taller than 800px to 800px,
-        //and keeping the sizes of images shorter than 800px unchanged.
-        //If PortraitHeight isn't 0, then the image will be resized to the specified height.
-        private Bitmap ResizePortrait(Bitmap Portrait, int PortraitHeight) {
-            int targetHeight;
-            if (PortraitHeight == 0) {
-                if (Portrait.Size.Height > 800) {
-                    targetHeight = 800;
-                } else {
-                    return Portrait;
-                }
-            } else {
-                targetHeight = PortraitHeight;
-            }
-            int targetWidth = (int)Math.Round(targetHeight * Portrait.Size.Width / Portrait.Size.Height);
-            if (targetWidth == 0) {
-                targetWidth = 1;
-            }
-            return Portrait.CreateScaledBitmap(new PixelSize(targetWidth, targetHeight));
-        }
-
-        private void LoadPortrait(UPart? part, UProject? project) {
-            if (part == null || project == null) {
-                lock (portraitLock) {
-                    Avatar = null;
-                    Portrait = null;
-                    portraitSource = null;
-                }
-                return;
-            }
-            var singer = project.tracks[part.trackNo].Singer;
-            lock (portraitLock) {
-                Avatar?.Dispose();
-                Avatar = null;
-                if (singer != null && singer.AvatarData != null && Preferences.Default.ShowIcon) {
-                    try {
-                        using (var stream = new MemoryStream(singer.AvatarData)) {
-                            Avatar = new Bitmap(stream);
-                        }
-                    } catch (Exception e) {
-                        Avatar?.Dispose();
-                        Avatar = null;
-                        Log.Error(e, $"Failed to load Avatar {singer.Avatar}");
-                    }
-                }
-            }
-            if (singer == null || string.IsNullOrEmpty(singer.Portrait) || !Preferences.Default.ShowPortrait) {
-                lock (portraitLock) {
-                    Portrait = null;
-                    portraitSource = null;
-                }
-                return;
-            }
-            if (portraitSource != singer.Portrait) {
-                lock (portraitLock) {
-                    Portrait?.Dispose();
-                    Portrait = null;
-                    portraitSource = null;
-                }
-                PortraitMask = new SolidColorBrush(Avalonia.Media.Colors.White, singer.PortraitOpacity);
-                Task.Run(() => {
-                    lock (portraitLock) {
-                        try {
-                            var data = singer.LoadPortrait();
-                            if (data == null) {
-                                Portrait = null;
-                                portraitSource = null;
-                            } else {
-                                using (var stream = new MemoryStream(data)) {
-                                    Portrait = ResizePortrait(new Bitmap(stream), singer.PortraitHeight);
-                                    portraitSource = singer.Portrait;
-                                }
-                            }
-                        } catch (Exception e) {
-                            Portrait?.Dispose();
-                            Portrait = null;
-                            portraitSource = null;
-                            Log.Error(e, $"Failed to load Portrait {singer.Portrait}");
-                        }
-                    }
-                });
-            }
-        }
-        private void LoadWindowTitle(UPart? part, UProject? project) {
-            if (part == null || project == null) {
+        private void LoadWindowTitle(Guid? partId) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (partId is not Guid id || !doc.TryGetVoicePart(id, out var partDoc) ||
+                doc.GetTrackByNo(partDoc.TrackNo) is not { } trackDoc) {
                 WindowTitle = "Piano Roll";
                 return;
             }
-            WindowTitle = project.tracks[part.trackNo].TrackName + " - " + part.DisplayName;
+            WindowTitle = trackDoc.TrackName + " - " + partDoc.Name;
         }
 
-        private void LoadTrackColor(UPart? part, UProject? project) {
-            if (part == null || project == null) {
+        private void LoadTrackColor(Guid? partId) {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (partId is not Guid id || !doc.TryGetVoicePart(id, out var partDoc) ||
+                doc.GetTrackByNo(partDoc.TrackNo) is not { } trackDoc) {
                 TrackAccentColor = ThemeManager.GetTrackColor("Blue").AccentColor;
                 ThemeManager.ChangePianorollColor("Blue");
                 return;
             }
-            TrackAccentColor = ThemeManager.GetTrackColor(project.tracks[part.trackNo].TrackColor).AccentColor;
+            TrackAccentColor = ThemeManager.GetTrackColor(trackDoc.TrackColor).AccentColor;
             string name = Preferences.Default.UseTrackColor
-                ? project.tracks[part.trackNo].TrackColor
+                ? trackDoc.TrackColor
                 : "Blue";
             ThemeManager.ChangePianorollColor(name);
         }
 
         private void UnloadPart() {
             DeselectNotes();
-            Part = null;
-            playbackNotes = Array.Empty<UNote>();
-            LoadPortrait(null, null);
-            LoadWindowTitle(null, null);
+            PartId = null;
+            playbackNotes = Array.Empty<PlaybackNote>();
+            LoadWindowTitle(null);
         }
 
         private void OnPartModified() {
-            if (Part == null) {
+            var partDoc = CurrentPartDoc;
+            if (partDoc == null) {
                 return;
             }
-            TickOrigin = Part.position;
-            UpdateIsDiffSinger();
+            TickOrigin = partDoc.Position;
             Notify();
-        }
-
-        void UpdateIsDiffSinger() {
-            if (Project == null || Part == null || Part.trackNo < 0 || Part.trackNo >= Project.tracks.Count) {
-                IsDiffSinger = false;
-                return;
-            }
-            var renderer = Project.tracks[Part.trackNo].RendererSettings.Renderer;
-            IsDiffSinger = renderer != null && renderer.SingerType == USingerType.DiffSinger;
-        }
-
-        private void DeselectNote(UNote note) {
-            if (Selection.Remove(note)) {
-                MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
-            }
+            // The other parts' notes are indexed relative to the open part.
+            RebuildPlaybackNoteIndex();
         }
 
         public void DeselectNotes() {
@@ -668,49 +463,49 @@ namespace OpenUtau.App.ViewModels {
             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
         }
 
-        public void ToggleSelectNote(UNote note) {
+        public void ToggleSelectNote(Guid noteId) {
             /// <summary>
             /// Change the selection state of a note without affecting the selection state of the other notes.
             /// Add it to selection if it isn't selected, or deselect it if it is already selected.
             /// </summary>
-            if (Part == null) {
+            if (PartId == null) {
                 return;
             }
-            if (Selection.Contains(note)) {
-                DeselectNote(note);
+            if (Selection.Contains(noteId)) {
+                if (Selection.Remove(noteId)) {
+                    MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
+                }
             } else {
-                SelectNote(note, false);
+                SelectNote(noteId, false);
             }
         }
 
-        public void SelectNote(UNote note) {
-            /// <summary>
-            /// Select a note and deselect all the other notes.
-            /// </summary>
-            SelectNote(note, true);
-        }
-        public void SelectNote(UNote note, bool deselectExisting) {
-            if (Part == null) {
+        public void SelectNote(Guid noteId, bool deselectExisting = true) {
+            if (PartId == null) {
                 return;
             }
-            if (deselectExisting ? Selection.Select(note) : Selection.Add(note)) {
+            if (deselectExisting ? Selection.Select(noteId) : Selection.Add(noteId)) {
                 MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
             }
         }
         public void MoveSelection(int delta) {
             if (Selection.Move(delta)) {
                 MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
-                ScrollIntoView(Selection.Head!);
+                if (Selection.HeadDoc is { } head) {
+                    ScrollIntoView(head);
+                }
             }
         }
         public void ExtendSelection(int delta) {
             if (Selection.Resize(delta)) {
                 MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
-                ScrollIntoView(Selection.Head!);
+                if (Selection.HeadDoc is { } head) {
+                    ScrollIntoView(head);
+                }
             }
         }
-        public void ExtendSelection(UNote note) {
-            if (Selection.SelectTo(note)) {
+        public void ExtendSelection(Guid noteId) {
+            if (Selection.SelectTo(noteId)) {
                 MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
             }
         }
@@ -720,77 +515,81 @@ namespace OpenUtau.App.ViewModels {
                 MoveSelection(delta);
                 return;
             }
-            var target = Part!.notes.FirstOrDefault();
-            if (target == null) {
+            var partDoc = CurrentPartDoc;
+            if (partDoc == null || partDoc.Notes.Length == 0) {
                 return;
             }
             var centerTick = TickOffset + ViewportTicks * 0.5;
             // get closest note to center, without going over
-            while (target.Next != null && (target!.position < TickOffset || target!.Next.position < centerTick)) {
-                target = target.Next;
+            int idx = 0;
+            while (idx + 1 < partDoc.Notes.Length &&
+                (partDoc.Notes[idx].Position < TickOffset || partDoc.Notes[idx + 1].Position < centerTick)) {
+                idx++;
             }
-            SelectNote(target);
+            var target = partDoc.Notes[idx];
+            SelectNote(target.Id);
             ScrollIntoView(target);
         }
 
         public void SelectAllNotes() {
-            if (Part == null) {
+            if (PartId == null) {
                 return;
             }
-            Selection.Select(Part);
+            Selection.SelectAll();
             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
         }
 
-        public void SelectNotesUntil(UNote note) {
-            if (Part == null) {
+        public void SelectNotesUntil(Guid noteId) {
+            var partDoc = CurrentPartDoc;
+            if (partDoc == null) {
                 return;
             }
-            if (Part.notes.Intersect(Selection).ToList().Count == 0) {
-                SelectNote(note);
+            if (Selection.IsEmpty) {
+                SelectNote(noteId);
                 return;
             }
-            var thisIndex = Part.notes.IndexOf(note);
-            if (thisIndex < 0) {
+            int thisIndex = -1;
+            int rangeStart = -1;
+            int rangeEndInclusive = -1;
+            for (int i = 0; i < partDoc.Notes.Length; i++) {
+                var id = partDoc.Notes[i].Id;
+                if (id == noteId) {
+                    thisIndex = i;
+                }
+                if (Selection.Contains(id)) {
+                    if (rangeStart < 0) {
+                        rangeStart = i;
+                    }
+                    rangeEndInclusive = i;
+                }
+            }
+            if (thisIndex < 0 || rangeStart < 0) {
                 return;
             }
-            var firstSelectedNote = Part.notes.FirstOrDefault(x => Selection.Contains(x));
-            if (firstSelectedNote == null) {
-                return;
+            int rangeToAddStart = Math.Min(thisIndex, rangeStart);
+            int rangeToAddEndInclusive = Math.Max(thisIndex, rangeEndInclusive);
+            var idsToAdd = new List<Guid>(rangeToAddEndInclusive - rangeToAddStart + 1);
+            for (int i = rangeToAddStart; i <= rangeToAddEndInclusive; i++) {
+                idsToAdd.Add(partDoc.Notes[i].Id);
             }
-            var rangeStart = Part.notes.IndexOf(firstSelectedNote);
-            var lastSelectedNote = Part.notes.LastOrDefault(x => Selection.Contains(x));
-            if (lastSelectedNote == null) {
-                return;
-            }
-            var rangeEndInclusive = Part.notes.IndexOf(lastSelectedNote);
-            int rangeToAddStart;
-            int rangeToAddEndInclusive;
-            if (thisIndex < rangeStart) {
-                rangeToAddStart = thisIndex;
-                rangeToAddEndInclusive = rangeEndInclusive;
-            } else if (thisIndex > rangeEndInclusive) {
-                rangeToAddStart = rangeStart;
-                rangeToAddEndInclusive = thisIndex;
-            } else {
-                rangeToAddStart = rangeStart;
-                rangeToAddEndInclusive = rangeEndInclusive;
-            }
-            var notesToAdd = Part.notes.ToList().GetRange(rangeToAddStart, rangeToAddEndInclusive - rangeToAddStart + 1);
-            var changed = Selection.Add(notesToAdd);
-            if (changed) {
+            if (Selection.AddIds(idsToAdd)) {
                 MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
             }
         }
 
         public void TempSelectNotes(int x0, int x1, int y0, int y1) {
-            if (Part == null) {
+            var partDoc = CurrentPartDoc;
+            if (partDoc == null) {
                 return;
             }
-            var tempNotes = Part.notes
-                .Where(note => note.End > x0 && note.position < x1 && note.tone > y0 && note.tone <= y1)
-                .ToList();
-
-            Selection.SetTemporarySelection(tempNotes);
+            var tempIds = new List<Guid>();
+            for (int i = 0; i < partDoc.Notes.Length; i++) {
+                var note = partDoc.Notes[i];
+                if (note.End > x0 && note.Position < x1 && note.Tone > y0 && note.Tone <= y1) {
+                    tempIds.Add(note.Id);
+                }
+            }
+            Selection.SetTemporarySelectionIds(tempIds);
             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
         }
 
@@ -800,72 +599,68 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void CleanupSelectedNotes() {
-            if (Part == null) {
-                return;
-            }
-            var toCleanup = Selection.Except(Part.notes).ToList();
-            Selection.Remove(toCleanup);
+            Selection.Cleanup();
         }
 
         public void InsertNote() {
-            if (Part == null) {
+            if (PartId is not Guid partId) {
                 return;
             }
 
-            var project = DocManager.Inst.Project;
-            int snapUnit = project.resolution * 4 / SnapDiv;
+            int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
 
-            var fromNote = Selection.LastOrDefault();
+            var fromNote = Selection.LastDocOrDefault();
             int DEFAULT_TONE = 12 * 5; // C4
-            int tone = fromNote?.tone ?? DEFAULT_TONE;
-            int tick = fromNote?.RightBound ?? (int)TickOffset;
-            int dur = fromNote?.duration ?? snapUnit;
+            int tone = fromNote?.Tone ?? DEFAULT_TONE;
+            int tick = fromNote?.End ?? (int)TickOffset;
+            int dur = fromNote?.Duration ?? snapUnit;
             DocManager.Inst.StartUndoGroup("command.note.add");
-            UNote note = DocManager.Inst.Project.CreateNote(tone, tick, dur);
-            DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, note));
-            SelectNote(note);
+            var note = NoteDoc.CreateDefault(tone, tick, dur);
+            DocManager.Inst.ExecuteCmd(new AddNoteCommand(partId, note));
+            SelectNote(note.Id);
             DocManager.Inst.EndUndoGroup();
         }
 
         public void TransposeSelection(int deltaNoteNum) {
-            if (Part == null || Selection.IsEmpty) {
+            if (PartId is not Guid partId || Selection.IsEmpty) {
                 return;
             }
-            var selectedNotes = Selection.ToList();
-            if (selectedNotes.Any(note => note.tone + deltaNoteNum <= 0 || note.tone + deltaNoteNum >= ViewConstants.MaxTone)) {
+            var selectedNotes = Selection.ResolveSelectedDocs();
+            if (selectedNotes.Count == 0 || selectedNotes.Any(note => note.Tone + deltaNoteNum <= 0 || note.Tone + deltaNoteNum >= ViewConstants.MaxTone)) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.note.move");
-            DocManager.Inst.ExecuteCmd(new MoveNoteCommand(Part, selectedNotes, 0, deltaNoteNum));
+            DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, selectedNotes.Select(n => n.Id), 0, deltaNoteNum));
             DocManager.Inst.EndUndoGroup();
         }
         public void MoveSelectedNotes(int deltaTicks) {
-            if (Part == null || Selection.IsEmpty) {
+            if (PartId is not Guid partId || Selection.IsEmpty) {
                 return;
             }
-            var selectedNotes = Selection.ToList();
-            // TODO REVIEW should the end be clamped to end of part? or allow to go over?
-            //var delta = Math.Clamp(deltaTicks, -1 * selectedNotes.First().position, Part.End - selectedNotes.Last().position);
-            var delta = Math.Max(deltaTicks, -1 * selectedNotes.First().position);
+            var selectedNotes = Selection.ResolveSelectedDocs();
+            if (selectedNotes.Count == 0) {
+                return;
+            }
+            var delta = Math.Max(deltaTicks, -selectedNotes[0].Position);
 
             DocManager.Inst.StartUndoGroup("command.note.move");
-            DocManager.Inst.ExecuteCmd(new MoveNoteCommand(Part, selectedNotes, delta, 0));
+            DocManager.Inst.ExecuteCmd(new MoveNoteCommand(partId, selectedNotes.Select(n => n.Id), delta, 0));
             DocManager.Inst.EndUndoGroup();
         }
 
         public void ResizeSelectedNotes(int deltaTicks) {
-            if (Part == null || Selection.IsEmpty) {
+            if (PartId is not Guid partId || Selection.IsEmpty) {
+                return;
+            }
+            var selectedNotes = Selection.ResolveSelectedDocs();
+            if (selectedNotes.Count == 0) {
                 return;
             }
 
-            var selectedNotes = Selection.ToList();
-
             // ignore if change would make a note smaller than minimal size
             if (deltaTicks < 0) {
-                int smallestDuration = selectedNotes.Select(n => n.duration).Min();
-
-                var project = DocManager.Inst.Project;
-                int snapUnit = project.resolution * 4 / SnapDiv;
+                int smallestDuration = selectedNotes.Min(n => n.Duration);
+                int snapUnit = DocManager.Inst.ProjectDoc.Resolution * 4 / SnapDiv;
                 int minNoteTicks = IsSnapOn ? snapUnit : 15;
 
                 if (smallestDuration + deltaTicks < minNoteTicks) {
@@ -873,208 +668,120 @@ namespace OpenUtau.App.ViewModels {
                 }
             }
             DocManager.Inst.StartUndoGroup("command.note.edit");
-            DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(Part, selectedNotes, deltaTicks));
+            DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, selectedNotes.Select(n => n.Id), deltaTicks));
             DocManager.Inst.EndUndoGroup();
         }
 
         public void MergeSelectedNotes() {
-            if (Part == null || Selection.IsEmpty || Selection.Count <= 1) {
+            if (PartId is not Guid partId || Selection.IsEmpty || Selection.Count <= 1) {
                 return;
             }
-            var notes = Selection.ToList();
-            notes.Sort((a, b) => a.position.CompareTo(b.position));
-            //Ignore slur lyrics
-            var mergedLyrics = String.Join("", notes.Select(x => x.lyric).Where(l => !l.StartsWith("+")));
-            if (mergedLyrics == "") { //If all notes are slur, the merged note is single slur note
-                mergedLyrics = notes[0].lyric;
+            var notes = Selection.ResolveSelectedDocs();
+            if (notes.Count <= 1) {
+                return;
             }
+            notes.Sort((a, b) => a.Position.CompareTo(b.Position));
             DocManager.Inst.StartUndoGroup("command.note.edit");
-            DocManager.Inst.ExecuteCmd(new ChangeNoteLyricCommand(Part, notes[0], mergedLyrics));
-            DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(Part, notes[0], notes.Last().End - notes[0].End));
-            notes.RemoveAt(0);
-            DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(Part, notes));
+            DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(partId, notes[0].Id, notes[^1].End - notes[0].End));
+            DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(partId, notes.Skip(1).Select(n => n.Id)));
             DocManager.Inst.EndUndoGroup();
         }
 
         internal void DeleteSelectedNotes() {
-            if (Part == null || Selection.IsEmpty) {
+            if (PartId is not Guid partId || Selection.IsEmpty) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.note.delete");
-            DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(Part, Selection.ToList()));
+            DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(partId, Selection.SelectedIds.ToArray()));
             DocManager.Inst.EndUndoGroup();
         }
 
         public void CopyNotes() {
-            if (Part != null && !Selection.IsEmpty) {
-                var selectedNotes = Selection.ToList();
-                DocManager.Inst.NotesClipboard = selectedNotes.Select(note => note.Clone()).ToList();
+            if (PartId != null && !Selection.IsEmpty) {
+                DocManager.Inst.NotesClipboard = Selection.ToDocList();
             }
         }
 
         public void CutNotes() {
-            if (Part != null && !Selection.IsEmpty) {
-                var selectedNotes = Selection.ToList();
-                DocManager.Inst.NotesClipboard = selectedNotes.Select(note => note.Clone()).ToList();
-                DocManager.Inst.StartUndoGroup("command.note.delete");
-                DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(Part, selectedNotes));
-                DocManager.Inst.EndUndoGroup();
-            }
-        }
-
-        public void PasteNotes() {
-            if (Part != null && DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
-                int snapUnit = DocManager.Inst.Project.resolution * 4 / SnapDiv;
-                int left = (DocManager.Inst.playPosTick / snapUnit) * snapUnit;
-                int minPosition = DocManager.Inst.NotesClipboard.Select(note => note.position).Min();
-                //If PlayPos is before the beginning of the part, don't paste.
-                if (left < Part.position) {
-                    return;
-                }
-                int offset = left - minPosition - Part.position;
-                var notes = DocManager.Inst.NotesClipboard.Select(note => note.Clone()).ToList();
-                notes.ForEach(note => note.position += offset);
-                DocManager.Inst.StartUndoGroup("command.note.paste");
-                DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, notes));
-                int minDurTick = Part.GetMinDurTick(Project);
-                if (Part.Duration < minDurTick) {
-                    DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(Project, Part, minDurTick - Part.Duration, false));
-                }
-                DocManager.Inst.EndUndoGroup();
-                Selection.Select(notes);
-                MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
-
-                var note = notes.First();
-                if (left < TickOffset || TickOffset + ViewportTicks < note.position + note.duration + Part.position) {
-                    TickOffset = Math.Clamp(note.position + note.duration * 0.5 - ViewportTicks * 0.5, 0, HScrollBarMax);
-                }
-            }
-        }
-
-        /// <summary>
-        /// Paste notes but only keep tone, relative position, duration and lyric.
-        /// </summary>
-        public void PastePlainNotes() {
-            UNote toPlainNote(UNote note) {
-                var plainNote = DocManager.Inst.Project.CreateNote(
-                    note.tone,
-                    note.position,
-                    note.duration);
-                plainNote.lyric = note.lyric;
-                return plainNote;
-            }
-
-            if (Part != null && DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
-                int snapUnit = DocManager.Inst.Project.resolution * 4 / SnapDiv;
-                int left = (DocManager.Inst.playPosTick / snapUnit) * snapUnit;
-                int minPosition = DocManager.Inst.NotesClipboard.Select(note => note.position).Min();
-                //If PlayPos is before the beginning of the part, don't paste.
-                if (left < Part.position) {
-                    return;
-                }
-                int offset = left - minPosition - Part.position;
-                var notes = DocManager.Inst.NotesClipboard.Select(note => toPlainNote(note)).ToList();
-                notes.ForEach(note => note.position += offset);
-                DocManager.Inst.StartUndoGroup("command.note.paste");
-                DocManager.Inst.ExecuteCmd(new AddNoteCommand(Part, notes));
-                int minDurTick = Part.GetMinDurTick(Project);
-                if (Part.Duration < minDurTick) {
-                    DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(Project, Part, minDurTick - Part.Duration, false));
-                }
-                DocManager.Inst.EndUndoGroup();
-                Selection.Select(notes);
-                MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
-
-                var note = notes.First();
-                if (left < TickOffset || TickOffset + ViewportTicks < note.position + note.duration + Part.position) {
-                    TickOffset = Math.Clamp(note.position + note.duration * 0.5 - ViewportTicks * 0.5, 0, HScrollBarMax);
-                }
-            }
-        }
-
-        public async void PasteSelectedParams(Window window) {
-            if (Part != null && DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
-                var selectedNotes = Selection.ToList();
-                if (selectedNotes.Count == 0) {
-                    return;
-                }
-
-                var dialog = new PasteParamDialog();
-                var vm = new PasteParamViewModel();
-                dialog.DataContext = vm;
-                await dialog.ShowDialog(window);
-
-                if (dialog.Apply) {
-                    DocManager.Inst.StartUndoGroup("command.parameter.paste");
-
-                    int c = 0;
-                    var track = Project.tracks[Part.trackNo];
-                    foreach (var note in selectedNotes) {
-                        var copyNote = DocManager.Inst.NotesClipboard[c];
-
-                        for (int i = 0; i < vm.Params.Count; i++) {
-                            switch (i) {
-                                case 0:
-                                    if (vm.Params[i].IsSelected) {
-                                        DocManager.Inst.ExecuteCmd(new SetPitchPointsCommand(Part, note, copyNote.pitch));
-                                    }
-                                    break;
-                                case 1:
-                                    if (vm.Params[i].IsSelected) {
-                                        DocManager.Inst.ExecuteCmd(new SetVibratoCommand(Part, note, copyNote.vibrato));
-                                    }
-                                    break;
-                                default:
-                                    if (vm.Params[i].IsSelected) {
-                                        float?[] values = copyNote.GetExpressionNoteHas(Project, track, vm.Params[i].Abbr);
-                                        DocManager.Inst.ExecuteCmd(new SetNoteExpressionCommand(Project, track, Part, note, vm.Params[i].Abbr, values));
-                                    }
-                                    break;
-                            }
-                        }
-
-                        c++;
-                        if (c >= DocManager.Inst.NotesClipboard.Count) {
-                            c = 0;
-                        }
-                    }
+            if (PartId is Guid partId && !Selection.IsEmpty) {
+                var selectedDocs = Selection.ToDocList();
+                if (selectedDocs.Count > 0) {
+                    DocManager.Inst.NotesClipboard = selectedDocs;
+                    DocManager.Inst.StartUndoGroup("command.note.delete");
+                    DocManager.Inst.ExecuteCmd(new RemoveNoteCommand(partId, selectedDocs.Select(n => n.Id).ToArray()));
                     DocManager.Inst.EndUndoGroup();
                 }
             }
         }
 
-        public void ToggleVibrato(UNote note) {
-            if (Part == null) {
-                return;
+        public void PasteNotes() {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc) &&
+                DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
+                int snapUnit = doc.Resolution * 4 / SnapDiv;
+                int left = (DocManager.Inst.playPosTick / snapUnit) * snapUnit;
+                int minPosition = DocManager.Inst.NotesClipboard.Min(note => note.Position);
+                //If PlayPos is before the beginning of the part, don't paste.
+                if (left < partDoc.Position) {
+                    return;
+                }
+                int offset = left - minPosition - partDoc.Position;
+                var pasted = DocManager.Inst.NotesClipboard
+                    .Select(note => note with { Id = Guid.NewGuid(), Position = note.Position + offset })
+                    .ToList();
+                DocManager.Inst.StartUndoGroup("command.note.paste");
+                DocManager.Inst.ExecuteCmd(new AddNoteCommand(partId, pasted));
+                var afterPasteDoc = DocManager.Inst.ProjectDoc;
+                if (afterPasteDoc.TryGetVoicePart(partId, out var afterPasteVp)) {
+                    int minDurTick = afterPasteVp.GetMinDurTick(afterPasteDoc);
+                    if (afterPasteVp.Duration < minDurTick) {
+                        DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(afterPasteVp.Id, minDurTick - afterPasteVp.Duration, false));
+                    }
+                }
+                DocManager.Inst.EndUndoGroup();
+                Selection.SelectIds(pasted.Select(n => n.Id));
+                MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
+
+                var note = pasted[0];
+                if (left < TickOffset || TickOffset + ViewportTicks < note.Position + note.Duration + partDoc.Position) {
+                    TickOffset = ClampTickOffset(note.Position + note.Duration * 0.5 - ViewportTicks * 0.5);
+                }
             }
-            var vibrato = note.vibrato;
-            DocManager.Inst.StartUndoGroup("command.vibrato.edit");
-            DocManager.Inst.ExecuteCmd(new VibratoLengthCommand(Part, note, vibrato.length == 0 ? NotePresets.Default.DefaultVibrato.VibratoLength : 0));
-            DocManager.Inst.EndUndoGroup();
         }
 
-        public void ClearPhraseCache() {
-            if (Part != null && !Selection.IsEmpty) {
-                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("progress.clearingcache")));
-                
-                var selectedNotes = Selection.ToList();
-                var phrases = Part.renderPhrases
-                    .Where(phrase => selectedNotes.Any(note => 
-                        phrase.notes.Any(rnote => rnote.position == Part.position + note.position - phrase.position 
-                                            && rnote.duration == note.duration)))
+        /// <summary>Paste notes keeping only tone, relative position and duration.</summary>
+        public void PastePlainNotes() {
+            var doc = DocManager.Inst.ProjectDoc;
+            if (PartId is Guid partId && doc.TryGetVoicePart(partId, out var partDoc) &&
+                DocManager.Inst.NotesClipboard != null && DocManager.Inst.NotesClipboard.Count > 0) {
+                int snapUnit = doc.Resolution * 4 / SnapDiv;
+                int left = (DocManager.Inst.playPosTick / snapUnit) * snapUnit;
+                int minPosition = DocManager.Inst.NotesClipboard.Min(note => note.Position);
+                //If PlayPos is before the beginning of the part, don't paste.
+                if (left < partDoc.Position) {
+                    return;
+                }
+                int offset = left - minPosition - partDoc.Position;
+                var pasted = DocManager.Inst.NotesClipboard
+                    .Select(note => Core.Doc.NoteDoc.CreateDefault(note.Tone, note.Position + offset, note.Duration))
                     .ToList();
-                // The slot registry's per-part cache and session slots go back to pending.
-                PlaybackManager.Inst.MixPlanner.EvictPart(Part);
-            OpenUtau.Core.Instruments.InstrumentRenderCache.Clear();
-                DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
-                Task.Run(() => {
-                    foreach (var phrase in phrases) {
-                        phrase.DeleteCacheFiles();
+                DocManager.Inst.StartUndoGroup("command.note.paste");
+                DocManager.Inst.ExecuteCmd(new AddNoteCommand(partId, pasted));
+                var afterPasteDoc = DocManager.Inst.ProjectDoc;
+                if (afterPasteDoc.TryGetVoicePart(partId, out var afterPasteVp)) {
+                    int minDurTick = afterPasteVp.GetMinDurTick(afterPasteDoc);
+                    if (afterPasteVp.Duration < minDurTick) {
+                        DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(afterPasteVp.Id, minDurTick - afterPasteVp.Duration, false));
                     }
-                    Task.Factory.StartNew(() => {
-                        DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, ThemeManager.GetString("progress.cachecleared")));
-                    }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
-                });
+                }
+                DocManager.Inst.EndUndoGroup();
+                Selection.SelectIds(pasted.Select(n => n.Id));
+                MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
+
+                var note = pasted[0];
+                if (left < TickOffset || TickOffset + ViewportTicks < note.Position + note.Duration + partDoc.Position) {
+                    TickOffset = ClampTickOffset(note.Position + note.Duration * 0.5 - ViewportTicks * 0.5);
+                }
             }
         }
 
@@ -1083,37 +790,102 @@ namespace OpenUtau.App.ViewModels {
             if (waitingRendering) {
                 return;
             }
-            tick -= Part?.position ?? 0;
+            tick -= CurrentPartDoc?.Position ?? 0;
             playPosTick = tick;
             PlayPosX = TickToneToPoint(tick, 0).X;
             PlayPosTick = tick;
             UpdateHighlight();
         }
 
+        // All voice notes in the project, by where they start, with their bounds in the open
+        // part's ticks. Playback highlights every note whose interval contains the playhead.
         private void RebuildPlaybackNoteIndex() {
-            playbackNotes = Part?.notes.ToArray() ?? Array.Empty<UNote>();
+            var partDoc = CurrentPartDoc;
+            if (partDoc == null) {
+                playbackNotes = Array.Empty<PlaybackNote>();
+                playbackPrefixMaxRight = Array.Empty<int>();
+                return;
+            }
+            var list = new List<PlaybackNote>(partDoc.Notes.Length);
+            void AddPartNotes(VoicePartDoc vp, int offset, bool inOpenPart) {
+                for (int i = 0; i < vp.Notes.Length; i++) {
+                    var note = vp.Notes[i];
+                    list.Add(new PlaybackNote(note.Position + offset, note.End + offset, note.Id, inOpenPart));
+                }
+            }
+            AddPartNotes(partDoc, 0, true);
+            foreach (var part in DocManager.Inst.ProjectDoc.Parts) {
+                if (part is VoicePartDoc other && other.Id != partDoc.Id) {
+                    AddPartNotes(other, other.Position - partDoc.Position, false);
+                }
+            }
+            list.Sort((a, b) => a.Left.CompareTo(b.Left));
+            playbackNotes = list.ToArray();
+            playbackPrefixMaxRight = new int[playbackNotes.Length];
+            int maxRight = int.MinValue;
+            for (int i = 0; i < playbackNotes.Length; i++) {
+                maxRight = Math.Max(maxRight, playbackNotes[i].Right);
+                playbackPrefixMaxRight[i] = maxRight;
+            }
         }
 
-        public UNote? FindVoiceNoteAtTick(int tick) {
+        record struct PlaybackNote(int Left, int Right, Guid NoteId, bool InOpenPart);
+
+        private List<PlaybackNote> FindPlaybackNotesAtTick(int tick) {
+            var found = new List<PlaybackNote>();
+            // The last note starting at or before the tick; earlier notes may still cover it.
             int low = 0;
             int high = playbackNotes.Length - 1;
             while (low <= high) {
                 int mid = low + (high - low) / 2;
-                var note = playbackNotes[mid];
-                if (tick < note.LeftBound) {
-                    high = mid - 1;
-                } else if (tick >= note.RightBound) {
+                if (playbackNotes[mid].Left <= tick) {
                     low = mid + 1;
                 } else {
-                    return note;
+                    high = mid - 1;
                 }
             }
-            return null;
+            for (int i = high; i >= 0; i--) {
+                if (playbackPrefixMaxRight[i] <= tick) {
+                    break;
+                }
+                var candidate = playbackNotes[i];
+                if (candidate.Left <= tick && tick < candidate.Right) {
+                    found.Add(candidate);
+                }
+            }
+            found.Reverse();
+            return found;
+        }
+
+        /// <summary>All voice notes whose interval contains <paramref name="tick"/>.</summary>
+        public Guid[] FindVoiceNoteIdsAtTick(int tick) {
+            var found = FindPlaybackNotesAtTick(tick);
+            if (found.Count == 0) {
+                return Array.Empty<Guid>();
+            }
+            var ids = new Guid[found.Count];
+            for (int i = 0; i < found.Count; i++) {
+                ids[i] = found[i].NoteId;
+            }
+            return ids;
+        }
+
+        /// <summary>
+        /// The first note at a tick, preferring the open part's where notes overlap.
+        /// </summary>
+        public Guid? FindVoiceNoteAtTick(int tick) {
+            var found = FindPlaybackNotesAtTick(tick);
+            foreach (var candidate in found) {
+                if (candidate.InOpenPart) {
+                    return candidate.NoteId;
+                }
+            }
+            return found.Count > 0 ? found[0].NoteId : null;
         }
 
         private void UpdateHighlight() {
             if (DocManager.Inst.rangeEndTick > DocManager.Inst.rangeStartTick) {
-                int partPos = Part?.position ?? 0;
+                int partPos = CurrentPartDoc?.Position ?? 0;
                 int left = DocManager.Inst.rangeStartTick - partPos;
                 int right = DocManager.Inst.rangeEndTick - partPos;
                 PlayPosHighlightX = TickToneToPoint(left, 0).X;
@@ -1125,17 +897,19 @@ namespace OpenUtau.App.ViewModels {
             }
         }
 
-        private void FocusNote(UNote note) {
-            TickOffset = Math.Clamp(note.position + note.duration * 0.5 - ViewportTicks * 0.5, 0, HScrollBarMax);
-            TrackOffset = Math.Clamp(ViewConstants.MaxTone - note.tone + 2 - ViewportTracks * 0.5, 0, VScrollBarMax);
+        private void FocusNote(Core.Doc.NoteDoc note) => FocusNote(note.Position, note.Duration, note.Tone);
+
+        private void FocusNote(int position, int duration, int tone) {
+            TickOffset = ClampTickOffset(position + duration * 0.5 - ViewportTicks * 0.5);
+            TrackOffset = Math.Clamp(ViewConstants.MaxTone - tone + 2 - ViewportTracks * 0.5, 0, VScrollBarMax);
         }
 
-        private void ScrollIntoView(UNote note) {
-            if (note.position < TickOffset || note.RightBound > TickOffset + ViewportTicks) {
-                AutoScroll(TickToneToPoint(note.position, 0).X);
+        private void ScrollIntoView(NoteDoc note) {
+            if (note.Position < TickOffset || note.End > TickOffset + ViewportTicks) {
+                AutoScroll(TickToneToPoint(note.Position, 0).X);
             }
             var toneMargin = 4;
-            var noteOffset = ViewConstants.MaxTone - note.tone - 1;
+            var noteOffset = ViewConstants.MaxTone - note.Tone - 1;
             if (noteOffset < TrackOffset + toneMargin) {
                 TrackOffset = Math.Max(noteOffset - toneMargin, 0);
             } else if (noteOffset > TrackOffset + ViewportTracks - toneMargin) {
@@ -1143,59 +917,21 @@ namespace OpenUtau.App.ViewModels {
             }
         }
 
-        internal (UNote[], UNote[]) PrepareInsertLyrics() {
-            var first = Selection.FirstOrDefault();
-            if (Part == null) {
-                return (Array.Empty<UNote>(), Array.Empty<UNote>());
-            }
-            //If no note is selected, InsertLyrics will apply to all notes in the part.
-            if (first == null) {
-                return (Part.notes.ToArray(), Array.Empty<UNote>());
-            }
-            List<UNote> notes = new List<UNote>();
-            var note = first;
-            while (note.Next != null) {
-                notes.Add(note);
-                note = note.Next;
-            }
-            notes.Add(note);
-            return (notes.ToArray(), Selection.ToArray());
-        }
-
-        bool IsExpSupported(string expKey) {
-            if (Project == null || Part == null || Project.tracks.Count <= Part.trackNo) {
-                return true;
-            }
-            var track = Project.tracks[Part.trackNo];
-            if (track.RendererSettings.Renderer == null) {
-                return true;
-            }
-            if (track.TryGetExpDescriptor(Project, expKey, out var descriptor)) {
-                // Masked curves are for expression graphs, which read them whatever the renderer.
-                return descriptor.type == UExpressionType.MaskedCurve
-                    || track.RendererSettings.Renderer.SupportsExpression(descriptor);
-            }
-            if (expKey == track.VoiceColorExp.abbr) {
-                return track.RendererSettings.Renderer.SupportsExpression(track.VoiceColorExp);
-            }
-            return true;
-        }
-
         public void OnNext(UCommand cmd, bool isUndo) {
             if (cmd is UNotification notif) {
                 if (cmd is LoadPartNotification loadPart) {
-                    LoadPart(loadPart.part, loadPart.project);
-                    double tickOffset = loadPart.tick - loadPart.part.position - Bounds.Width / TickWidth / 2;
-                    TickOffset = Math.Clamp(tickOffset, 0, HScrollBarMax);
-                    PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
+                    var partId = loadPart.PartId;
+                    if (DocManager.Inst.ProjectDoc.TryGetVoicePart(partId, out var partDoc)) {
+                        LoadPart(partId);
+                        double tickOffset = loadPart.tick - partDoc.Position - Bounds.Width / TickWidth / 2;
+                        // Centred on the tick, but within the part where it can be, so that opening a part
+                        // near its start or end puts that edge at the side of the view, as before the view
+                        // could scroll past the part.
+                        tickOffset = Math.Clamp(tickOffset, 0, Math.Max(0, partDoc.Duration - ViewportTicks));
+                        TickOffset = ClampTickOffset(tickOffset);
+                    }
                 } else if (cmd is LoadProjectNotification) {
                     UnloadPart();
-                    LoadPortrait(null, null);
-                    PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
-                } else if (cmd is SelectExpressionNotification selectExp) {
-                    SecondaryKey = PrimaryKey;
-                    PrimaryKey = selectExp.ExpKey;
-                    PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
                 } else if (cmd is SetPlayPosTickNotification setPlayPosTick) {
                     SetPlayPos(setPlayPosTick.playPosTick, setPlayPosTick.waitingRendering);
                     if (!setPlayPosTick.pause || Preferences.Default.LockStartTime == 1) {
@@ -1204,37 +940,39 @@ namespace OpenUtau.App.ViewModels {
                 } else if (cmd is SetRangeSelectionNotification) {
                     UpdateHighlight();
                 } else if (cmd is FocusNoteNotification focusNote) {
-                    if (focusNote.part == Part) {
-                        FocusNote(focusNote.note);
-                        if (Selection.Count <= 1) {
-                            SelectNote(focusNote.note);
+                    if (PartId is Guid openPartId && focusNote.PartId == openPartId &&
+                        DocManager.Inst.ProjectDoc.TryGetVoicePart(openPartId, out var partDoc)) {
+                        for (int i = 0; i < partDoc.Notes.Length; i++) {
+                            if (partDoc.Notes[i].Id == focusNote.NoteId) {
+                                FocusNote(partDoc.Notes[i]);
+                                if (Selection.Count <= 1) {
+                                    SelectNote(focusNote.NoteId);
+                                }
+                                break;
+                            }
                         }
                     }
-                } else if (cmd is ValidateProjectNotification || cmd is SingersRefreshedNotification) {
-                    if (Part != null) {
-                        LoadPortrait(Part, Project);
-                    }
+                } else if (cmd is ValidateProjectNotification) {
+                    UpdateKey();
                     OnPartModified();
                     RebuildPlaybackNoteIndex();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());
-                } else if (cmd is PhonemizedNotification) {
-                    OnPartModified();
-                    RebuildPlaybackNoteIndex();
-                    MessageBus.Current.SendMessage(new NotesRefreshEvent());
-                } else if (notif is RealCurvesUpdatedNotification && notif.part == Part) {
-                    MessageBus.Current.SendMessage(new RealCurveRefreshEvent());
-                } else if (notif is RealCurveCoverageNotification && notif.part == Part) {
-                    MessageBus.Current.SendMessage(new RealCurveRefreshEvent());
                 }
             } else if (cmd is PartCommand partCommand) {
                 if (cmd is ReplacePartCommand replacePart) {
                     if (!isUndo) {
-                        LoadPart(replacePart.newPart, replacePart.project);
+                        LoadPart(replacePart.NewPartId);
                     } else {
-                        LoadPart(replacePart.part, replacePart.project);
+                        LoadPart(replacePart.PartId);
                     }
                 }
-                if (partCommand.part != Part) {
+                if (PartId == null || partCommand.PartId != PartId) {
+                    // Other parts on the track show in the piano roll, and set how far it scrolls.
+                    if (PartId != null) {
+                        Notify();
+                        RebuildPlaybackNoteIndex();
+                        MessageBus.Current.SendMessage(new NotesRefreshEvent());
+                    }
                     return;
                 }
                 if (cmd is RemovePartCommand) {
@@ -1242,7 +980,7 @@ namespace OpenUtau.App.ViewModels {
                         UnloadPart();
                     }
                 } else if (cmd is AddPartCommand addPart) {
-                    if (isUndo && addPart.part == Part) {
+                    if (isUndo && addPart.PartId == PartId) {
                         UnloadPart();
                     }
                 } else if (cmd is ResizeVoicePartCommand) {
@@ -1250,42 +988,41 @@ namespace OpenUtau.App.ViewModels {
                 } else if (cmd is MovePartCommand) {
                     OnPartModified();
                 } else if (cmd is RenamePartCommand) {
-                    LoadWindowTitle(Part, Project);
+                    LoadWindowTitle(PartId);
                 }
             } else if (cmd is NoteCommand noteCommand) {
                 CleanupSelectedNotes();
-                if (noteCommand.Part == Part) {
+                if (PartId is Guid openPartId && noteCommand.PartId == openPartId) {
                     RebuildPlaybackNoteIndex();
                     MessageBus.Current.SendMessage(new NotesRefreshEvent());
 
                     if (noteCommand is RemoveNoteCommand && isUndo) {
-                        if (Selection.Select(noteCommand.Notes)) {
+                        if (Selection.SelectIds(noteCommand.TargetNoteIds)) {
                             MessageBus.Current.SendMessage(new NotesSelectionEvent(Selection));
                         }
                     }
+                } else if (PartId is Guid currentPartId &&
+                    DocManager.Inst.ProjectDoc.TryGetVoicePart(currentPartId, out var currentPart) &&
+                    DocManager.Inst.ProjectDoc.TryGetPart(noteCommand.PartId, out var notePart) &&
+                    notePart.TrackNo == currentPart.TrackNo) {
+                    // Notes of other parts on the track show in the piano roll too, as after undoing an
+                    // edit made while that part was open.
+                    RebuildPlaybackNoteIndex();
+                    MessageBus.Current.SendMessage(new NotesRefreshEvent());
                 }
-            } else if (cmd is ExpCommand) {
-                MessageBus.Current.SendMessage(new NotesRefreshEvent());
             } else if (cmd is TrackCommand) {
                 if (cmd is RenameTrackCommand) {
-                    LoadWindowTitle(Part, Project);
+                    LoadWindowTitle(PartId);
                     return;
                 } else if (cmd is ChangeTrackColorCommand) {
-                    LoadTrackColor(Part, Project);
+                    LoadTrackColor(PartId);
                     return;
                 } else if (cmd is RemoveTrackCommand removeTrack) {
-                    if (Part != null && removeTrack.removedParts.Contains(Part)) {
+                    if (PartId is Guid openPartId && removeTrack.RemovedPartIds.Contains(openPartId)) {
                         UnloadPart();
                     }
                 }
                 MessageBus.Current.SendMessage(new NotesRefreshEvent());
-                if (cmd is TrackChangeSingerCommand trackChangeSinger) {
-                    if (Part != null && trackChangeSinger.track.TrackNo == Part.trackNo) {
-                        LoadPortrait(Part, Project);
-                    }
-                }
-                UpdateIsDiffSinger();
-                PrimaryKeyNotSupported = !IsExpSupported(PrimaryKey);
             }
         }
 
@@ -1298,7 +1035,7 @@ namespace OpenUtau.App.ViewModels {
 
         private void AutoScroll(double positionX) {
             double scrollDelta = GetScrollValueDelta(positionX);
-            TickOffset = Math.Clamp(TickOffset + scrollDelta, 0, HScrollBarMax);
+            TickOffset = ClampTickOffset(TickOffset + scrollDelta);
         }
 
         private double GetScrollValueDelta(double positionX) {
@@ -1329,21 +1066,5 @@ namespace OpenUtau.App.ViewModels {
             return 0;
         }
 
-        void ApplyLivePitchModeFromPreferences() {
-            livePitchSyncing = true;
-            var mode = (LivePitchMode)Preferences.Default.RealTimePitchMode;
-            LivePitchNormal = mode == LivePitchMode.Normal;
-            LivePitchFast = mode == LivePitchMode.Fast;
-            livePitchSyncing = false;
-        }
-
-        void SetLivePitchMode(LivePitchMode mode) {
-            livePitchSyncing = true;
-            LivePitchNormal = mode == LivePitchMode.Normal;
-            LivePitchFast = mode == LivePitchMode.Fast;
-            Preferences.Default.RealTimePitchMode = (int)mode;
-            Preferences.Save();
-            livePitchSyncing = false;
-        }
     }
 }

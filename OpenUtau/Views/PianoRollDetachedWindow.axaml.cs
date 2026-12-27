@@ -45,7 +45,6 @@ namespace OpenUtau.App.Views {
         }
 
         public void WindowDeactivated(object sender, EventArgs args) {
-            pianoRoll.LyricBox?.EndEdit();
         }
 
         public void ForceClose() {

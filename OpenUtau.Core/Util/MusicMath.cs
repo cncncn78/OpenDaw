@@ -62,6 +62,8 @@ namespace OpenUtau.Core {
             "7",
         };
 
+        public const int ToneCount = 12 * 11;
+
         public static string GetToneName(int noteNum) {
             return noteNum < 0 ? string.Empty : KeysInOctave[noteNum % 12].Item1 + (noteNum / 12 - 1).ToString();
         }
@@ -79,6 +81,26 @@ namespace OpenUtau.Core {
                 return -1;
             }
             return 12 * (octave + 1) + inOctave;
+        }
+
+        public static bool TryParseToneRange(string range, out int start, out int end) {
+            start = NameToTone(range);
+            if (start >= 0) {
+                end = start;
+                return true;
+            }
+            for (int i = 1; i < range.Length - 1; ++i) {
+                if (range[i] != '-') {
+                    continue;
+                }
+                start = NameToTone(range.Substring(0, i));
+                end = NameToTone(range.Substring(i + 1));
+                if (start >= 0 && end >= 0) {
+                    return true;
+                }
+            }
+            start = end = -1;
+            return false;
         }
 
         public static bool IsBlackKey(int noteNum) {
@@ -162,26 +184,6 @@ namespace OpenUtau.Core {
 
         public static double LinearX(double x0, double x1, double y0, double y1, double y) {
             return (y - y0) / (y1 - y0) * (x1 - x0) + x0;
-        }
-
-        public static double InterpolateShape(double x0, double x1, double y0, double y1, double x, Ustx.PitchPointShape shape) {
-            switch (shape) {
-                case Ustx.PitchPointShape.io: return SinEasingInOut(x0, x1, y0, y1, x);
-                case Ustx.PitchPointShape.sp: return SinEasingInOut(x0, x1, y0, y1, x);
-                case Ustx.PitchPointShape.i: return SinEasingIn(x0, x1, y0, y1, x);
-                case Ustx.PitchPointShape.o: return SinEasingOut(x0, x1, y0, y1, x);
-                default: return Linear(x0, x1, y0, y1, x);
-            }
-        }
-
-        public static double InterpolateShapeX(double x0, double x1, double y0, double y1, double y, Ustx.PitchPointShape shape) {
-            switch (shape) {
-                case Ustx.PitchPointShape.io: return SinEasingInOutX(x0, x1, y0, y1, y);
-                case Ustx.PitchPointShape.sp: return SinEasingInOutX(x0, x1, y0, y1, y);
-                case Ustx.PitchPointShape.i: return SinEasingInX(x0, x1, y0, y1, y);
-                case Ustx.PitchPointShape.o: return SinEasingOutX(x0, x1, y0, y1, y);
-                default: return LinearX(x0, x1, y0, y1, y);
-            }
         }
 
         public static double DecibelToLinear(double db) {

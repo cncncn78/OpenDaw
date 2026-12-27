@@ -10,53 +10,42 @@
     <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <!-- OpenDaw branding. The code namespaces stay OpenUtau.* because OpenDaw is
-         built directly on the OpenUtau 0.1.576 source; the assembly and product
-         are OpenDaw. -->
-    <AssemblyName>OpenDaw</AssemblyName>
-    <AssemblyTitle>OpenDaw</AssemblyTitle>
-    <Product>OpenDaw</Product>
-    <Company>OpenDaw</Company>
-    <Version>1.5.0</Version>
-    <AssemblyVersion>1.5.0.0</AssemblyVersion>
-    <FileVersion>1.5.0.0</FileVersion>
-    <InformationalVersion>1.5.0 (OpenUtau 0.1.576 base, VST3/VST2/SF2 hosting, instrument parameters, .odp, MITNC-1.0)</InformationalVersion>
-    <!-- Some VST2 modules are incompatible with the CET shadow stack; PluginUI.Host
-         recommends disabling CET compatibility for plug-in host applications. -->
-    <CETCompat>false</CETCompat>
-    <ApplicationIcon>Assets\open-utau.ico</ApplicationIcon>
+    <Version>0.0.0</Version>
+    <ApplicationIcon>Assets\DAWNOU.ico</ApplicationIcon>
     <PublishReadyToRun>true</PublishReadyToRun>
     <DebugType>embedded</DebugType>
     <StartupObject />
+    <CETCompat>false</CETCompat>
   </PropertyGroup>
   <PropertyGroup>
-    <CFBundleName>OpenDaw</CFBundleName>
-    <CFBundleDisplayName>OpenDaw</CFBundleDisplayName>
-    <CFBundleIdentifier>com.stakira.openutau</CFBundleIdentifier>
+    <CFBundleName>DAWNOU</CFBundleName>
+    <CFBundleDisplayName>DAWNOU</CFBundleDisplayName>
+    <CFBundleIdentifier>com.dawnou.DAWNOU</CFBundleIdentifier>
     <CFBundleVersion>0.0.0</CFBundleVersion>
     <CFBundleShortVersionString>0.0.0</CFBundleShortVersionString>
     <CFBundlePackageType>APPL</CFBundlePackageType>
     <CFBundleSignature>????</CFBundleSignature>
-    <CFBundleExecutable>OpenUtau</CFBundleExecutable>
-    <CFBundleIconFile>OpenUtau.icns</CFBundleIconFile>
+    <CFBundleExecutable>DAWNOU</CFBundleExecutable>
+    <CFBundleIconFile>DAWNOU.icns</CFBundleIconFile>
     <NSPrincipalClass>NSApplication</NSPrincipalClass>
     <NSHighResolutionCapable>true</NSHighResolutionCapable>
+    <AssemblyName>DAWNOU</AssemblyName>
     <CFBundleDocumentTypes>
         <array>
             <dict>
                 <key>CFBundleTypeName</key>
-                <string>OpenUtau Sequence File</string>
+                <string>DAWNOU Project</string>
                 <key>CFBundleTypeExtensions</key>
                 <array>
-                    <string>ustx</string>
+                    <string>dnx</string>
                 </array>
                 <key>CFBundleTypeIconFile</key>
-                <string>OpenUtau.icns</string>
+                <string>DAWNOU.icns</string>
                 <key>CFBundleTypeRole</key>
                 <string>Editor</string>
                 <key>LSItemContentTypes</key>
                 <array>
-                    <string>com.stakira.openutau.ustx</string>
+                    <string>com.dawnou.dnx</string>
                 </array>
             </dict>
         </array>          
@@ -66,20 +55,15 @@
     <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.3" />
-    <PackageReference Include="Avalonia.Wayland" Version="12.1.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Wayland" Version="12.2.2" />
     <PackageReference Include="Dotnet.Bundle" Version="0.9.13" />
     <PackageReference Include="DynamicData" Version="9.4.33" />
-    <PackageReference Include="MonoMac.Core" Version="0.0.23728" />
-    <PackageReference Include="NetSparkleUpdater.SparkleUpdater" Version="2.2.3" />
     <PackageReference Include="ReactiveUI" Version="24.2.0" />
     <PackageReference Include="ReactiveUI.Avalonia" Version="12.1.2" />
-    <PackageReference Include="Avalonia" Version="12.1.3" />
-    <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
-    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.1.3" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.3" />
-    <PackageReference Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
-    <PackageReference Include="AvaloniaEdit.TextMate" Version="12.0.0" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.ColorPicker" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
@@ -92,63 +76,22 @@
     <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0" />
     <PackageReference Include="Serilog.Sinks.Debug" Version="3.0.0" />
     <PackageReference Include="Serilog.Sinks.File" Version="6.0.0" />
-    <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.2" />
-    <PackageReference Include="Vst3HostSharp" Version="1.0.568-r" GeneratePathProperty="true" />
   </ItemGroup>
-  <!-- Vst3HostSharp resolves Vst3Pont.dll from the application directory. -->
   <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <!-- Vst3HostSharp resolves Vst3Pont.dll from the application directory. -->
     <None Include="$(PkgVst3HostSharp)\runtimes\win-x64\native\Vst3Pont.dll" Link="Vst3Pont.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(PkgVst3HostSharp)\runtimes\win-x64\native\ProbeVst3_win.exe" Link="ProbeVst3_win.exe" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\OpenUtau.Core\OpenUtau.Core.csproj" />
-    <ProjectReference Include="..\OpenUtau.Plugin.Builtin\OpenUtau.Plugin.Builtin.csproj" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(Configuration)'=='DEBUG'">
-    <None Include="..\runtimes\**" CopyToOutputDirectory="PreserveNewest" LinkBase="runtimes\" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-x64'">
-    <None Include="..\runtimes\win-x64\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
-  </ItemGroup>
-  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'win-arm64'">
-    <None Include="..\runtimes\win-arm64\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
-  </ItemGroup>
-  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'osx-arm64'">
-    <None Include="..\runtimes\osx\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
-  </ItemGroup>
-  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
-    <None Include="..\runtimes\linux-x64\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
-  </ItemGroup>
-  <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-arm64'">
-    <None Include="..\runtimes\linux-arm64\native\**" CopyToOutputDirectory="PreserveNewest" LinkBase="." />
   </ItemGroup>
   <ItemGroup>
-    <Compile Update="Controls\NotePropertyExpression.axaml.cs">
-      <DependentUpon>NotePropertyExpression.axaml</DependentUpon>
-    </Compile>
     <Compile Update="Controls\NotePropertiesControl.axaml.cs">
       <DependentUpon>NotePropertiesControl.axaml</DependentUpon>
-    </Compile>
-    <Compile Update="Resources\Resources.Designer.cs">
-      <DesignTime>True</DesignTime>
-      <AutoGen>True</AutoGen>
-      <DependentUpon>Resources.resx</DependentUpon>
-    </Compile>
-    <Compile Update="Views\PasteParamDialog.axaml.cs">
-      <DependentUpon>PasteParamDialog.axaml</DependentUpon>
-    </Compile>
-    <Compile Update="Views\TrackSettingsDialog.axaml.cs">
-      <DependentUpon>TrackSettingsDialog.axaml</DependentUpon>
     </Compile>
     <Compile Update="Views\TrackColorDialog.axaml.cs">
       <DependentUpon>TrackColorDialog.axaml</DependentUpon>
     </Compile>
-  </ItemGroup>
-  <ItemGroup>
-    <EmbeddedResource Update="Resources\Resources.resx">
-      <Generator>ResXFileCodeGenerator</Generator>
-      <LastGenOutput>Resources.Designer.cs</LastGenOutput>
-    </EmbeddedResource>
   </ItemGroup>
     <PropertyGroup>
         <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
@@ -167,5 +110,8 @@
     </Target>
     <PropertyGroup>
         <DefineConstants Condition="$([MSBuild]::IsOSPlatform('OSX'))">$(DefineConstants);MACOS</DefineConstants>
+    </PropertyGroup>
+    <PropertyGroup>
+        <NoWarn>$(NoWarn);AVLN3001</NoWarn>
     </PropertyGroup>
 </Project>

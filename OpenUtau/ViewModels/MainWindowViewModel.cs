@@ -7,7 +7,7 @@ using Avalonia.Threading;
 using DynamicData.Binding;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 using OpenUtau.Core.Util;
 using ReactiveUI;
 using ReactiveUI.Primitives;
@@ -15,17 +15,15 @@ using ReactiveUI.SourceGenerators;
 
 namespace OpenUtau.App.ViewModels {
     public class PartsContextMenuArgs {
-        public UPart? Part { get; set; }
-        public bool IsVoicePart => Part is UVoicePart;
-        public bool IsWavePart => Part is UWavePart;
-        public ReactiveCommand<UPart, RxVoid>? PartDeleteCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartRenameCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartGotoFileCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartReplaceAudioCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartTranscribeCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartMergeCommand { get; set; }
-        public ReactiveCommand<UPart, RxVoid>? PartSplitCommand { get; set; }
-        public IEnumerable<MenuItemViewModel> PartApplyPitchMenuItems { get; set; } = new List<MenuItemViewModel>();
+        public Core.Doc.PartDoc? Part { get; set; }
+        public bool IsVoicePart => Part is Core.Doc.VoicePartDoc;
+        public bool IsWavePart => Part is Core.Doc.WavePartDoc;
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartDeleteCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartRenameCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartGotoFileCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartReplaceAudioCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartMergeCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid>? PartSplitCommand { get; set; }
     }
 
     public class WarningItem {
@@ -61,7 +59,7 @@ namespace OpenUtau.App.ViewModels {
     public partial class MainWindowViewModel : ViewModelBase, ICmdSubscriber {
         public string Title => !ProjectSaved
             ? $"{AppVersion}"
-            : $"{(DocManager.Inst.ChangesSaved ? "" : "*")}{AppVersion} [{DocManager.Inst.Project.FilePath}]";
+            : $"{(DocManager.Inst.ChangesSaved ? "" : "*")}{AppVersion} [{DocManager.Inst.ProjectDoc.FilePath}]";
         public double Width => Preferences.Default.MainWindowSize.Width;
         public double Height => Preferences.Default.MainWindowSize.Height;
 
@@ -88,16 +86,11 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool HasWarnings { get; set; }
 
         [Reactive] public partial string ClearCacheHeader { get; set; }
-        public bool ProjectSaved => !string.IsNullOrEmpty(DocManager.Inst.Project.FilePath) && DocManager.Inst.Project.Saved;
+        public bool ProjectSaved => !string.IsNullOrEmpty(DocManager.Inst.ProjectDoc.FilePath) && DocManager.Inst.ProjectDoc.Saved;
         public string AppVersion {
             get {
                 Version? version = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version;
-                string suffix = Core.Util.ReleaseChannel.FromVersion(version) is { } channel
-                    ? $" ({channel})" : string.Empty;
-                string display = version != null && version.Revision == 0
-                    ? version.ToString(3)
-                    : version?.ToString() ?? "1.0.0";
-                return $"OpenDaw v{display}{suffix}";
+                return $"DAWNOU v{version}";
             }
         }
         [Reactive] public partial double Progress { get; set; }
@@ -105,7 +98,7 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool ShowPianoRoll { get; set; }
         [Reactive] public partial double PianoRollMaxHeight { get; set; }
         [Reactive] public partial double PianoRollMinHeight { get; set; }
-        public ReactiveCommand<UPart, RxVoid> PartDeleteCommand { get; set; }
+        public ReactiveCommand<Core.Doc.PartDoc, RxVoid> PartDeleteCommand { get; set; }
         public ReactiveCommand<int, RxVoid>? AddTempoChangeCmd { get; set; }
         public ReactiveCommand<int, RxVoid>? DelTempoChangeCmd { get; set; }
         public ReactiveCommand<int, RxVoid>? AddTimeSigChangeCmd { get; set; }
@@ -135,7 +128,7 @@ namespace OpenUtau.App.ViewModels {
                 .OrderByDescending(f => f.LastWriteTime));
             TemplateFiles.Clear();
             Directory.CreateDirectory(PathManager.Inst.TemplatesPath);
-            TemplateFiles.AddRange(Directory.GetFiles(PathManager.Inst.TemplatesPath, "*.ustx")
+            TemplateFiles.AddRange(Directory.GetFiles(PathManager.Inst.TemplatesPath, "*.dnx")
                 .Select(file => new RecentFileInfo(file)));
 
             // create async commands that consult the view's save prompt
@@ -153,10 +146,10 @@ namespace OpenUtau.App.ViewModels {
                 OpenTemplate(file);
             });
 
-            PartDeleteCommand = ReactiveCommand.Create<UPart>(part => {
+            PartDeleteCommand = ReactiveCommand.Create<Core.Doc.PartDoc>(part => {
                 TracksViewModel.DeleteSelectedParts();
             });
-            // Warnings raised before the window existed, e.g. by the startup singer search.
+            // Warnings raised before the window existed.
             RefreshWarnings();
             DocManager.Inst.AddSubscriber(this);
 
@@ -202,7 +195,6 @@ namespace OpenUtau.App.ViewModels {
                     try {
                         Core.Format.Formats.RecoveryProject(new string[] { recPath });
                         Page = 1;
-                        DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
                         DocManager.Inst.Recovered = true;
                         this.RaisePropertyChanged(nameof(Title));
                     } finally {
@@ -222,7 +214,6 @@ namespace OpenUtau.App.ViewModels {
                 try {
                     Core.Format.Formats.LoadProject(new string[] { args[1] });
                     Page = 1;
-                    DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
                 } catch (Exception e) {
                     var customEx = new MessageCustomizableException($"Failed to open file {args[1]}", $"<translate:errors.failed.openfile>: {args[1]}", e);
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
@@ -232,20 +223,28 @@ namespace OpenUtau.App.ViewModels {
         }
 
         public void NewProject() {
-            var defaultTemplate = Path.Combine(PathManager.Inst.TemplatesPath, "default.ustx");
+            var defaultTemplate = Path.Combine(PathManager.Inst.TemplatesPath, "default.dnx");
             if (File.Exists(defaultTemplate)) {
                 try {
-                    OpenProject(new[] { defaultTemplate });
-                    DocManager.Inst.Project.Saved = false;
-                    DocManager.Inst.Project.FilePath = string.Empty;
-                    this.RaisePropertyChanged(nameof(Title));
+                    OpenTemplateProject(defaultTemplate);
                     return;
                 } catch (Exception e) {
                     var customEx = new MessageCustomizableException("Failed to load default template", "<translate:errors.failed.load>: default template", e);
                     DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
                 }
             }
-            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(Core.Format.Ustx.Create()));
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(Core.Format.Udx.Create()));
+            DocManager.Inst.Recovered = false;
+        }
+
+        private void OpenTemplateProject(string file) {
+            DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), true, "project"));
+            try {
+                Core.Format.Formats.LoadTemplate(file);
+                this.RaisePropertyChanged(nameof(Title));
+            } finally {
+                DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), false, "project"));
+            }
             DocManager.Inst.Recovered = false;
         }
 
@@ -259,13 +258,11 @@ namespace OpenUtau.App.ViewModels {
             try {
 
                 Core.Format.Formats.LoadProject(files);
-                DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(-1, true));
                 this.RaisePropertyChanged(nameof(Title));
             } finally {
                 DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), false, "project"));
             }
-            // Recovered is set by Formats: true for autosave/backup recovery,
-            // false for a normal project load.
+            DocManager.Inst.Recovered = false;
         }
 
         public void OpenRecent(string file) {
@@ -280,89 +277,114 @@ namespace OpenUtau.App.ViewModels {
 
         public void OpenTemplate(string file) {
             try {
-                OpenProject(new string[] { file });
+                OpenTemplateProject(file);
                 Page = 1;
-                DocManager.Inst.Project.Saved = false;
-                DocManager.Inst.Project.FilePath = string.Empty;
-                this.RaisePropertyChanged(nameof(Title));
             } catch (Exception e) {
                 var customEx = new MessageCustomizableException("Failed to open template", "<translate:errors.failed.openfile>: project template", e);
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(customEx));
             }
         }
 
-        public void SaveProject(string file = "") {
+        public async Task<bool> SaveProjectAsync(string file = "") {
             if (file == null) {
-                return;
+                return false;
             }
-            DocManager.Inst.ExecuteCmd(new SaveProjectNotification(file));
+            bool saved = await DocManager.Inst.SaveProjectAsync(file);
             this.RaisePropertyChanged(nameof(Title));
+            return saved;
         }
 
-        public void ImportTracks(UProject[] loadedProjects, bool importTempo){
+        public void ImportTracks(ProjectDoc[] loadedProjects, bool importTempo, string[]? sourceFiles = null) {
             if (loadedProjects == null || loadedProjects.Length < 1) {
                 return;
             }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.Project, loadedProjects, importTempo);
+            if (sourceFiles != null && sourceFiles.Length == loadedProjects.Length) {
+                for (int i = 0; i < loadedProjects.Length; ++i) {
+                    var ext = Path.GetExtension(sourceFiles[i]).ToLowerInvariant();
+                    if (ext == ".mid" || ext == ".midi") {
+                        loadedProjects[i] = Core.Format.MidiWriter.LoadProjectWithInstruments(sourceFiles[i]);
+                    }
+                }
+            }
+            Core.Format.Formats.ImportTracks(DocManager.Inst.ProjectDoc, loadedProjects, importTempo);
         }
 
         public void ImportTracks(string[] files, bool importTempo) {
             if (files == null) {
                 return;
             }
-            Core.Format.Formats.ImportTracks(DocManager.Inst.Project, files, importTempo);
+            Core.Format.Formats.ImportTracks(DocManager.Inst.ProjectDoc, files, importTempo);
         }
 
         public void ImportAudio(string file) {
             if (file == null) {
                 return;
             }
-            var project = DocManager.Inst.Project;
-            UWavePart part = new UWavePart() {
-                FilePath = file,
-            };
-            part.Load(project);
-            if (part == null) {
-                return;
-            }
-            int trackNo = project.tracks.Count;
-            part.trackNo = trackNo;
-            // Imported and dropped audio always lands on a dedicated Audio track.
-            var track = TracksViewModel.CreateTrack(project, UTrackType.Audio);
-            track.TrackNo = trackNo;
-            track.TrackName = System.IO.Path.GetFileNameWithoutExtension(file);
+            var doc = DocManager.Inst.ProjectDoc;
+            string name = Path.GetFileName(file);
+            var part = Core.Audio.WavePartRuntime.Prepare(new WavePartDoc(
+                Id: Guid.NewGuid(),
+                Name: name,
+                Comment: string.Empty,
+                TrackNo: doc.Tracks.Length,
+                Position: 0,
+                Duration: 0,
+                FilePath: file,
+                RelativePath: string.Empty,
+                FileDurationMs: 0,
+                Skip: 0,
+                Trim: 0,
+                FadeIn: 0,
+                FadeOut: 0), doc);
+            int trackNo = doc.Tracks.Length;
+            var newTrack = Core.Doc.TrackDoc.CreateDefault(doc, trackNo);
+            var wavePartDoc = part with { TrackNo = trackNo };
             DocManager.Inst.StartUndoGroup("command.import.audio");
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, track));
-            DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(newTrack, trackNo));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(wavePartDoc));
             DocManager.Inst.EndUndoGroup();
         }
 
-        public void ImportMidi(string file) {
+        public void ImportMidi(string file, bool importTempo = false) {
             if (file == null) {
                 return;
             }
-            var project = DocManager.Inst.Project;
-            var parts = Core.Format.MidiWriter.Load(file, project);
+            var doc = DocManager.Inst.ProjectDoc;
+            var (midi, ppq) = Core.Format.MidiWriter.ReadMidiFileForImport(file);
+            var parts = Core.Format.MidiWriter.LoadDocWithPrograms(midi, ppq, doc);
             DocManager.Inst.StartUndoGroup("command.import.track");
-            foreach (var part in parts) {
-                // MIDI is arrangement data: it lands on an Instrument track and is
-                // played by the default OpenDaw synth instead of a singer.
-                var track = new UTrack(project) {
-                    TrackType = UTrackType.Instrument,
-                    TrackColor = "Orange",
-                    TrackNo = project.tracks.Count,
-                    InstrumentId = OpenUtau.Core.Instruments.InstrumentManager.DefaultInstrumentId,
-                    InstrumentFlags = string.Empty,
-                };
-                part.trackNo = track.TrackNo;
-                if (part.name != "New Part") {
-                    track.TrackName = part.name;
+            if (importTempo) {
+                var tempos = Core.Format.MidiWriter.ReadTempos(file);
+                if (tempos.Length > 0) {
+                    DocManager.Inst.ExecuteCmd(new SetTempoMapCommand(tempos));
                 }
-                part.AfterLoad(project, track);
-                DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, track));
-                DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
+            }
+            int trackNo = doc.Tracks.Length;
+            foreach (var (part, program) in parts) {
+                var currentDoc = DocManager.Inst.ProjectDoc;
+                var track = Core.Doc.TrackDoc.CreateDefault(
+                    currentDoc,
+                    trackNo,
+                    part.Name != "New Part" ? part.Name : null);
+                var gm = program.HasValue ? Core.Format.MidiWriter.ResolveGeneralMidiInstrument(program.Value) : null;
+                if (gm.HasValue) {
+                    track = track with {
+                        InstrumentId = gm.Value.InstrumentId,
+                        InstrumentPreset = gm.Value.Preset,
+                    };
+                }
+                DocManager.Inst.ExecuteCmd(new AddTrackCommand(track, trackNo));
+                DocManager.Inst.ExecuteCmd(new AddPartCommand(part with { TrackNo = trackNo }));
+                trackNo++;
             }
             DocManager.Inst.EndUndoGroup();
+        }
+
+        public void ExportMidi(string file) {
+            if (string.IsNullOrWhiteSpace(file)) {
+                return;
+            }
+            Core.Format.MidiWriter.Save(file, DocManager.Inst.ProjectDoc);
         }
 
         public void ClearWarnings(string? key = null) {
@@ -386,7 +408,7 @@ namespace OpenUtau.App.ViewModels {
 
         public void RefreshTemplates() {
             Directory.CreateDirectory(PathManager.Inst.TemplatesPath);
-            var templates = Directory.GetFiles(PathManager.Inst.TemplatesPath, "*.ustx");
+            var templates = Directory.GetFiles(PathManager.Inst.TemplatesPath, "*.dnx");
             openTemplatesMenuItems.Clear();
             openTemplatesMenuItems.AddRange(templates.Select(file => new MenuItemViewModel() {
                 Header = Path.GetRelativePath(PathManager.Inst.TemplatesPath, file),
@@ -408,13 +430,13 @@ namespace OpenUtau.App.ViewModels {
 
         public void RefreshTimelineContextMenu(int tick) {
             TimelineContextMenuItems.Clear();
-            var project = TracksViewModel.Project;
-            var timeAxis = project.timeAxis;
+            var doc = DocManager.Inst.ProjectDoc;
+            var timeAxis = doc.TimeAxis;
             timeAxis.TickPosToBarBeat(tick, out int bar, out int beat, out int _);
             var timeSig = timeAxis.TimeSignatureAtBar(bar);
             if (bar == 0) {
                 // Do nothing
-            } else if (timeSig.barPosition != bar) {
+            } else if (timeSig.BarPosition != bar) {
                 TimelineContextMenuItems.Add(new MenuItemViewModel {
                     Header = ThemeManager.GetString("context.timeline.addtimesig"),
                     Command = AddTimeSigChangeCmd,
@@ -427,17 +449,23 @@ namespace OpenUtau.App.ViewModels {
                     CommandParameter = bar,
                 });
             }
-            var tempo = project.tempos.LastOrDefault(t => t.position < tick);
-            if (tempo != null && tempo.position > 0 && (tick - tempo.position) * TracksViewModel.TickWidth < 40) {
+            int? tempoPos = null;
+            for (int i = timeAxis.Tempos.Length - 1; i >= 0; i--) {
+                if (timeAxis.Tempos[i].Position < tick) {
+                    tempoPos = timeAxis.Tempos[i].Position;
+                    break;
+                }
+            }
+            if (tempoPos is int tp && tp > 0 && (tick - tp) * TracksViewModel.TickWidth < 40) {
                 string template = ThemeManager.GetString("context.timeline.deltempo");
                 TimelineContextMenuItems.Add(new MenuItemViewModel {
-                    Header = string.Format(template, tempo.position),
+                    Header = string.Format(template, tp),
                     Command = DelTempoChangeCmd,
-                    CommandParameter = tempo.position,
+                    CommandParameter = tp,
                 });
             }
             TracksViewModel.TickToLineTick(tick, out int left, out int right);
-            if (tempo == null || tempo.position != left) {
+            if (tempoPos == null || tempoPos.Value != left) {
                 string template = ThemeManager.GetString("context.timeline.addtempo");
                 TimelineContextMenuItems.Add(new MenuItemViewModel {
                     Header = string.Format(template, left),
@@ -460,41 +488,39 @@ namespace OpenUtau.App.ViewModels {
         /// Remap the starting and ending positions of all the notes and parts in the whole project 
         /// from the old time axis to the new time axis, without changing their absolute positions in ms.
         /// </summary>
-        public void RemapTimeAxis(TimeAxis oldTimeAxis, TimeAxis newTimeAxis){
-            var project = DocManager.Inst.Project;
-            foreach(var part in project.parts){
-                var partOldStartTick = part.position;
-                var partNewStartTick = RemapTickPos(part.position, oldTimeAxis, newTimeAxis);
-                if(partNewStartTick != partOldStartTick){
-                    DocManager.Inst.ExecuteCmd(new MovePartCommand(
-                        project, part, partNewStartTick, part.trackNo));
+        public void RemapTimeAxis(TimeAxis oldTimeAxis, TimeAxis newTimeAxis) {
+            var doc = DocManager.Inst.ProjectDoc;
+            foreach (var part in doc.Parts) {
+                var partOldStartTick = part.Position;
+                var partNewStartTick = RemapTickPos(part.Position, oldTimeAxis, newTimeAxis);
+                if (partNewStartTick != partOldStartTick) {
+                    DocManager.Inst.ExecuteCmd(new MovePartCommand(part.Id, partNewStartTick, part.TrackNo));
                 }
-                if(part is UVoicePart voicePart){
+                if (part is Core.Doc.VoicePartDoc voicePart) {
                     var partOldDuration = voicePart.Duration;
-                    var partNewDuration = RemapTickPos(partOldStartTick + voicePart.duration, oldTimeAxis, newTimeAxis) - partNewStartTick;
-                    if(partNewDuration != partOldDuration) {
+                    var partNewDuration = RemapTickPos(partOldStartTick + voicePart.Duration, oldTimeAxis, newTimeAxis) - partNewStartTick;
+                    if (partNewDuration != partOldDuration) {
                         DocManager.Inst.ExecuteCmd(new ResizeVoicePartCommand(
-                            project, voicePart, partNewDuration - partOldDuration, false));
+                            voicePart.Id, partNewDuration - partOldDuration, false));
                     }
                     var noteCommands = new List<UCommand>();
-                    foreach(var note in voicePart.notes){
-                        var noteOldStartTick = note.position + partOldStartTick;
+                    foreach (var note in voicePart.Notes) {
+                        var noteOldStartTick = note.Position + partOldStartTick;
                         var noteOldEndTick = note.End + partOldStartTick;
-                        var noteOldDuration = note.duration;
+                        var noteOldDuration = note.Duration;
                         var noteNewStartTick = RemapTickPos(noteOldStartTick, oldTimeAxis, newTimeAxis);
                         var noteNewEndTick = RemapTickPos(noteOldEndTick, oldTimeAxis, newTimeAxis);
                         var deltaPosTickInPart = (noteNewStartTick - partNewStartTick) - (noteOldStartTick - partOldStartTick);
-                        if(deltaPosTickInPart != 0){
-                            noteCommands.Add(new MoveNoteCommand(voicePart, note, deltaPosTickInPart, 0));
+                        if (deltaPosTickInPart != 0) {
+                            noteCommands.Add(new MoveNoteCommand(voicePart.Id, note.Id, deltaPosTickInPart, 0));
                         }
                         var noteNewDuration = noteNewEndTick - noteNewStartTick;
                         var deltaDur = noteNewDuration - noteOldDuration;
-                        if(deltaDur != 0){
-                            noteCommands.Add(new ResizeNoteCommand(voicePart, note, deltaDur));
+                        if (deltaDur != 0) {
+                            noteCommands.Add(new ResizeNoteCommand(voicePart.Id, note.Id, deltaDur));
                         }
-                        //TODO: expression curve remapping, phoneme timing remapping
                     }
-                    foreach(var command in noteCommands){
+                    foreach (var command in noteCommands) {
                         DocManager.Inst.ExecuteCmd(command);
                     }
                 }

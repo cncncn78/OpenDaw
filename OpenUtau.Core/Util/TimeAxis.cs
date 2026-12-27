@@ -1,8 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
-using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Doc;
 
 namespace OpenUtau.Core {
     public class TimeAxis {
@@ -53,32 +53,35 @@ namespace OpenUtau.Core {
             return double.IsFinite(bpm) && bpm > 0;
         }
 
-        public void BuildSegments(UProject project) {
+        public void BuildSegments(
+                int resolution,
+                IReadOnlyList<TimeSignaturePoint> timeSignatures,
+                IReadOnlyList<TempoPoint> tempos) {
             Timestamp = DateTime.Now.ToFileTimeUtc();
             timeSigSegments.Clear();
-            for (var i = 0; i < project.timeSignatures.Count; ++i) {
-                var timesig = project.timeSignatures[i];
+            for (var i = 0; i < timeSignatures.Count; ++i) {
+                var timesig = timeSignatures[i];
                 var posTick = 0;
                 if (i > 0) {
-                    var lastBarPos = project.timeSignatures[i - 1].barPosition;
+                    var lastBarPos = timeSignatures[i - 1].BarPosition;
                     posTick = timeSigSegments.Last().tickPos
-                        + timeSigSegments.Last().ticksPerBar * (timesig.barPosition - lastBarPos);
+                        + timeSigSegments.Last().ticksPerBar * (timesig.BarPosition - lastBarPos);
                 } else {
-                    if(timesig.barPosition != 0) {
+                    if(timesig.BarPosition != 0) {
                         throw new Exception("First time signature must be at bar 0.");
                     }
                 }
                 // A non-positive beat unit divides by zero here, and a non-positive
                 // beat per bar makes ticksPerBar zero, which divides by zero later.
-                var beatPerBar = timesig.beatPerBar > 0 ? timesig.beatPerBar : DefaultBeatPerBar;
-                var beatUnit = timesig.beatUnit > 0 ? timesig.beatUnit : DefaultBeatUnit;
+                var beatPerBar = timesig.BeatPerBar > 0 ? timesig.BeatPerBar : DefaultBeatPerBar;
+                var beatUnit = timesig.BeatUnit > 0 ? timesig.BeatUnit : DefaultBeatUnit;
                 timeSigSegments.Add(new TimeSigSegment {
-                    barPos = timesig.barPosition,
+                    barPos = timesig.BarPosition,
                     tickPos = posTick,
                     beatPerBar = beatPerBar,
                     beatUnit = beatUnit,
-                    ticksPerBar = project.resolution * 4 * beatPerBar / beatUnit,
-                    ticksPerBeat = project.resolution * 4 / beatUnit,
+                    ticksPerBar = resolution * 4 * beatPerBar / beatUnit,
+                    ticksPerBeat = resolution * 4 / beatUnit,
                 });
             }
             if (timeSigSegments.Count == 0) {
@@ -89,8 +92,8 @@ namespace OpenUtau.Core {
                     tickPos = 0,
                     beatPerBar = DefaultBeatPerBar,
                     beatUnit = DefaultBeatUnit,
-                    ticksPerBar = project.resolution * 4 * DefaultBeatPerBar / DefaultBeatUnit,
-                    ticksPerBeat = project.resolution * 4 / DefaultBeatUnit,
+                    ticksPerBar = resolution * 4 * DefaultBeatPerBar / DefaultBeatUnit,
+                    ticksPerBeat = resolution * 4 / DefaultBeatUnit,
                 });
             }
             for (var i = 0; i < timeSigSegments.Count - 1; ++i) {
@@ -104,27 +107,27 @@ namespace OpenUtau.Core {
                 beatPerBar = sigseg.beatPerBar,
                 beatUnit = sigseg.beatUnit,
             }));
-            for (var i = 0; i < project.tempos.Count; ++i) {
-                var tempo = project.tempos[i];
+            for (var i = 0; i < tempos.Count; ++i) {
+                var tempo = tempos[i];
                 if (i == 0) {
-                    if(tempo.position != 0) {
+                    if(tempo.Position != 0) {
                         throw new Exception("First tempo must be at tick 0.");
                     }
                 }
-                var index = tempoSegments.FindIndex(seg => seg.tickPos >= tempo.position);
+                var index = tempoSegments.FindIndex(seg => seg.tickPos >= tempo.Position);
                 if (index < 0) {
                     tempoSegments.Add(new TempoSegment {
-                        tickPos = tempo.position,
-                        bpm = tempo.bpm,
+                        tickPos = tempo.Position,
+                        bpm = tempo.Bpm,
                         beatPerBar = tempoSegments.Last().beatPerBar,
                         beatUnit = tempoSegments.Last().beatUnit,
                     });
-                } else if (tempoSegments[index].tickPos == tempo.position) {
-                    tempoSegments[index].bpm = tempo.bpm;
+                } else if (tempoSegments[index].tickPos == tempo.Position) {
+                    tempoSegments[index].bpm = tempo.Bpm;
                 } else {
                     tempoSegments.Insert(index, new TempoSegment {
-                        tickPos = tempo.position,
-                        bpm = tempo.bpm,
+                        tickPos = tempo.Position,
+                        bpm = tempo.Bpm,
                         beatPerBar = tempoSegments[index - 1].beatPerBar,
                         beatUnit = tempoSegments[index - 1].beatUnit,
                     });
@@ -142,8 +145,8 @@ namespace OpenUtau.Core {
                 tempoSegments[i].tickEnd = tempoSegments[i + 1].tickPos;
             }
             for (var i = 0; i < tempoSegments.Count; ++i) {
-                tempoSegments[i].msPerTick = 60.0 * 1000.0 / (tempoSegments[i].bpm * project.resolution);
-                tempoSegments[i].ticksPerMs = tempoSegments[i].bpm * project.resolution / (60.0 * 1000.0);
+                tempoSegments[i].msPerTick = 60.0 * 1000.0 / (tempoSegments[i].bpm * resolution);
+                tempoSegments[i].ticksPerMs = tempoSegments[i].bpm * resolution / (60.0 * 1000.0);
                 if (i > 0) {
                     tempoSegments[i].msPos = tempoSegments[i - 1].msPos + tempoSegments[i - 1].Ticks * tempoSegments[i - 1].msPerTick;
                     tempoSegments[i - 1].msEnd = tempoSegments[i].msPos;
@@ -154,7 +157,7 @@ namespace OpenUtau.Core {
         /// <summary>
         /// Finds the tempo segment containing a tick. Never throws: a tick past the
         /// last segment, or a NaN one, is clamped instead. These lookups run on the
-        /// render thread, where an exception takes the whole app down.
+        /// background lane, where an exception takes the whole app down.
         /// </summary>
         TempoSegment TempoSegmentAtTick(double tick) {
             if (!double.IsNaN(tick)) {
@@ -273,37 +276,29 @@ namespace OpenUtau.Core {
             }
         }
 
-        public UTempo[] TemposBetweenTicks(int start, int end) {
-            // A loop rather than LINQ: phrase snapshots call this twice for every phoneme.
-            var list = new List<UTempo>(1);
+        public TempoPoint[] TemposBetweenTicks(int start, int end) {
+            // A loop rather than LINQ: called frequently during timing lookups.
+            var list = new List<TempoPoint>(1);
             foreach (var tempo in tempoSegments) {
                 if (start < tempo.tickEnd && tempo.tickPos < end) {
-                    list.Add(new UTempo { position = tempo.tickPos, bpm = tempo.bpm });
+                    list.Add(new TempoPoint(tempo.tickPos, tempo.bpm));
                 }
             }
             if (list.Count == 0) {
                 var segment = TempoSegmentAtTick(start);
-                list.Add(new UTempo { position = start, bpm = segment.bpm });
+                list.Add(new TempoPoint(start, segment.bpm));
             }
             return list.ToArray();
         }
 
-        public UTimeSignature TimeSignatureAtTick(int tick) {
+        public TimeSignaturePoint TimeSignatureAtTick(int tick) {
             var segment = TimeSigSegmentAtTick(tick);
-            return new UTimeSignature {
-                barPosition = segment.barPos,
-                beatPerBar = segment.beatPerBar,
-                beatUnit = segment.beatUnit,
-            };
+            return new TimeSignaturePoint(segment.barPos, segment.beatPerBar, segment.beatUnit);
         }
 
-        public UTimeSignature TimeSignatureAtBar(int bar) {
+        public TimeSignaturePoint TimeSignatureAtBar(int bar) {
             var segment = TimeSigSegmentAtBar(bar);
-            return new UTimeSignature {
-                barPosition = segment.barPos,
-                beatPerBar = segment.beatPerBar,
-                beatUnit = segment.beatUnit,
-            };
+            return new TimeSignaturePoint(segment.barPos, segment.beatPerBar, segment.beatUnit);
         }
 
         public TimeAxis Clone() {
