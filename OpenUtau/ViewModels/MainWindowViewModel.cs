@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -94,7 +94,10 @@ namespace OpenUtau.App.ViewModels {
                 Version? version = System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version;
                 string suffix = Core.Util.ReleaseChannel.FromVersion(version) is { } channel
                     ? $" ({channel})" : string.Empty;
-                return $"OpenUtau v{version}{suffix}";
+                string display = version != null && version.Revision == 0
+                    ? version.ToString(3)
+                    : version?.ToString() ?? "1.0.0";
+                return $"OpenDaw v{display}{suffix}";
             }
         }
         [Reactive] public partial double Progress { get; set; }
@@ -323,8 +326,12 @@ namespace OpenUtau.App.ViewModels {
             }
             int trackNo = project.tracks.Count;
             part.trackNo = trackNo;
+            // Imported and dropped audio always lands on a dedicated Audio track.
+            var track = TracksViewModel.CreateTrack(project, UTrackType.Audio);
+            track.TrackNo = trackNo;
+            track.TrackName = System.IO.Path.GetFileNameWithoutExtension(file);
             DocManager.Inst.StartUndoGroup("command.import.audio");
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, new UTrack(project) { TrackNo = trackNo }));
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, track));
             DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
             DocManager.Inst.EndUndoGroup();
         }
@@ -337,10 +344,17 @@ namespace OpenUtau.App.ViewModels {
             var parts = Core.Format.MidiWriter.Load(file, project);
             DocManager.Inst.StartUndoGroup("command.import.track");
             foreach (var part in parts) {
-                var track = new UTrack(project);
-                track.TrackNo = project.tracks.Count;
+                // MIDI is arrangement data: it lands on an Instrument track and is
+                // played by the default OpenDaw synth instead of a singer.
+                var track = new UTrack(project) {
+                    TrackType = UTrackType.Instrument,
+                    TrackColor = "Orange",
+                    TrackNo = project.tracks.Count,
+                    InstrumentId = OpenUtau.Core.Instruments.InstrumentManager.DefaultInstrumentId,
+                    InstrumentFlags = string.Empty,
+                };
                 part.trackNo = track.TrackNo;
-                if(part.name != "New Part"){
+                if (part.name != "New Part") {
                     track.TrackName = part.name;
                 }
                 part.AfterLoad(project, track);

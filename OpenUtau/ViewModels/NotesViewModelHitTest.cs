@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
@@ -144,6 +144,23 @@ namespace OpenUtau.App.ViewModels {
             return hits;
         }
 
+        /// <summary>
+        /// PIT / pitch-point parameters are per-note. When several notes overlap at
+        /// the clicked time (chords, unison stacks, layered voicings) the target is
+        /// ambiguous, so the note must be selected first. If only one note occupies
+        /// that time it can be adjusted directly; the piano roll selects it on click.
+        /// The "Lock editing of unselected notes / Pitch Points" preference turns
+        /// this rule off and restores the fully permissive behavior.
+        /// </summary>
+        private bool CanEditPitchPoint(UNote note, Point point) {
+            return NotePitchEditPolicy.CanEditPitch(
+                note,
+                viewModel.Part!.notes,
+                viewModel.PointToTick(point),
+                viewModel.Selection,
+                Preferences.Default.LockUnselectedNotesPitch);
+        }
+
         public PitchPointHitInfo HitTestPitchPoint(Point point, bool pitchPointTool) {
             if (viewModel.Part == null || !viewModel.ShowPitch) {
                 return default;
@@ -154,7 +171,7 @@ namespace OpenUtau.App.ViewModels {
                 if (note.LeftBound >= rightTick || note.RightBound <= leftTick || note.Error) {
                     continue;
                 }
-                if (Preferences.Default.LockUnselectedNotesPitch && viewModel.Selection.Count > 0 && !viewModel.Selection.Contains(note)) {
+                if (!CanEditPitchPoint(note, point)) {
                     continue;
                 }
                 double lastX = 0, lastY = 0;

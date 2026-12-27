@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -38,6 +38,12 @@
     <PackageReference Include="TextCopy" Version="6.2.1" />
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.2" />
     <PackageReference Include="UTF.Unknown" Version="2.5.1" />
+    <!-- In-process VST3 hosting for instrument tracks (MIT, native interop Vst3Pont). -->
+    <PackageReference Include="Vst3HostSharp" Version="1.0.568-r" />
+    <!-- In-process VST2 hosting (MIT, managed VST 2.4 host) and SF2 synthesis (MIT). -->
+    <PackageReference Include="PluginUI.Host" Version="0.5.0" />
+    <PackageReference Include="PluginUI.Host.Vst2" Version="0.5.0" />
+    <PackageReference Include="MeltySynth" Version="2.4.1" />
     <PackageReference Include="WanaKana-net" Version="1.0.0" />
     <PackageReference Include="YamlDotNet" Version="15.1.2" />
     <!-- Pinned: 8.0.0 is the last MIT release; later versions use a different license.

@@ -100,10 +100,32 @@
            CornerRadius="2" PointerPressed="HeaderPointerPressed" UseLayoutRounding="False">
     <Grid ColumnDefinitions="auto,*" Background="Transparent">
       <Panel Grid.Column="0" VerticalAlignment="Stretch" Background="Transparent" PointerWheelChanged="MoveHandleScrolled"
-             PointerMoved="MoveHandleMoved" PointerPressed="MoveHandlePressed" PointerReleased="MoveHandleReleased">
+             PointerMoved="MoveHandleMoved" PointerPressed="MoveHandlePressed" PointerReleased="MoveHandleReleased"
+             ToolTip.Tip="{Binding AvatarToolTip}">
         <Border BorderThickness="0,0,1,1" VerticalAlignment="Top" CornerRadius="0,0,2,0"
-                BorderBrush="{DynamicResource NeutralAccentBrushSemi}" ClipToBounds="True" IsHitTestVisible="false">
-          <Image Height="{Binding AvatarHeight}" Source="{Binding Avatar}" Stretch="Uniform" VerticalAlignment="Top" ToolTip.Tip="{Binding Singer}"/>
+                Width="{Binding AvatarWidth}" MinWidth="34"
+                BorderBrush="{DynamicResource NeutralAccentBrushSemi}" Background="{DynamicResource NeutralAccentBrushSemi2}"
+                ClipToBounds="True" IsHitTestVisible="false">
+          <Panel>
+            <!-- Vocal: the original OpenUtau singer avatar -->
+            <Image Height="{Binding AvatarHeight}" Source="{Binding Avatar}" Stretch="Uniform" VerticalAlignment="Top"
+                   IsVisible="{Binding IsVocal}"/>
+            <!-- Audio: waveform glyph -->
+            <Path IsVisible="{Binding IsAudio}" Width="24" Height="24" Stretch="Uniform"
+                  HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,15,0,15"
+                  Fill="{Binding TrackAccentColor}"
+                  Data="M3,14H4.5V8H3V14M6.5,17H8V5H6.5V17M10,14H11.5V8H10V14M13.5,15H15V7H13.5V15M17,12H18.5V8H17V12M20.5,10H22V6H20.5V10Z"/>
+            <!-- Instrument: keyboard glyph -->
+            <Path IsVisible="{Binding IsInstrument}" Width="26" Height="26" Stretch="Uniform"
+                  HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,15,0,15"
+                  Fill="{Binding TrackAccentColor}"
+                  Data="M4,6H20A2,2 0 0,1 22,8V16A2,2 0 0,1 20,18H4A2,2 0 0,1 2,16V8A2,2 0 0,1 4,6M4,8V14H20V8H4M6,15H8V17H6V15M10,15H12V17H10V15M14,15H16V17H14V15M18,15H20V17H18V15M6,8H8V13H6V8M10,8H12V13H10V8M14,8H16V13H14V8M18,8H20V13H18V8Z"/>
+            <!-- Type tag: VOX / AUDIO / INST -->
+            <Border Background="#B0000000" CornerRadius="2" Padding="3,1"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2">
+              <TextBlock Text="{Binding TrackTypeShort}" FontSize="8" FontWeight="Bold" Foreground="White"/>
+            </Border>
+          </Panel>
         </Border>
         <Border Background="{Binding TrackAccentColor}" Height="16" Width="22" CornerRadius="1,0,2,0"
                 HorizontalAlignment="Left" VerticalAlignment="Top" IsHitTestVisible="false">
@@ -118,6 +140,7 @@
         <Button Classes="clear" Grid.Row="0" Margin="1" Padding="2,0,0,0" Height="18"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
                 Content="{Binding TrackName}" Click="TrackNameButtonClicked"/>
+        <!-- Vocal track rows: singer / phonemizer / renderer (original OpenUtau) -->
         <Button Name="SingerButton" Grid.Row="1" Grid.ColumnSpan="4" Classes="clear" Margin="1" Padding="2,0,0,0" Height="18" IsVisible="{Binding IsSingerVisible}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
                 Content="{Binding Singer, TargetNullValue={StaticResource tracks.selectsinger}}" Click="SingerButtonClicked"
@@ -130,32 +153,73 @@
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
                 Content="{Binding Renderer}" Click="RendererButtonClicked" ContextRequested="RendererButtonContextRequested"
                 ToolTip.Tip="{DynamicResource tracks.selectrenderer}" ContextMenu="{StaticResource RendererMenuRes}"/>
+
+        <!-- Instrument track rows: instrument / sound source type / flags.
+             These occupy exactly the singer / phonemizer / renderer positions. -->
+        <Button Name="InstrumentButton" Grid.Row="1" Grid.ColumnSpan="4" Classes="clear" Margin="1" Padding="2,0,0,0" Height="18" IsVisible="{Binding IsInstrumentVisible}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                Content="{Binding InstrumentName}" Click="InstrumentButtonClicked" ContextRequested="InstrumentButtonContextRequested"
+                ToolTip.Tip="{Binding InstrumentToolTip}"/>
+        <Button Name="SourceButton" Grid.Row="2" Grid.ColumnSpan="4" Classes="clear" Margin="1" Padding="2,0,0,0" Height="18" IsVisible="{Binding IsSourceVisible}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                Content="{Binding InstrumentSourceLabel}" Click="InstrumentButtonClicked" ContextRequested="InstrumentButtonContextRequested"
+                ToolTip.Tip="{Binding InstrumentSourceToolTip}"/>
+        <Button Name="FlagsButton" Grid.Row="3" Grid.ColumnSpan="3" Classes="clear" Margin="1" Padding="2,0,0,0" Height="18" IsVisible="{Binding IsFlagsVisible}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                Content="{Binding InstrumentFlagsSummary}" Click="FlagsButtonClicked"
+                ToolTip.Tip="{Binding InstrumentFlagsToolTip}"/>
+
+        <!-- Audio track row: informational, audio is imported or dropped. -->
+        <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Margin="3,0,0,0" Height="18" VerticalAlignment="Center"
+                   FontSize="11" Opacity="0.72" IsVisible="{Binding IsAudioInfoVisible}"
+                   Text="{Binding AudioInfoText}" TextTrimming="CharacterEllipsis"/>
+
         <Button Name="MoreButton" Grid.Column="1" Grid.Row="0" Classes="clear" Height="18" Width="18" Margin="1" Padding="0"
-                VerticalAlignment="Top" Content="⋯" IsVisible="{Binding !IsRendererVisible}">
+                VerticalAlignment="Top" Content="⋯" IsVisible="{Binding IsMoreVisible}">
           <Button.Flyout>
             <Flyout>
               <StackPanel Spacing="2">
-                <Button Classes="clear" Margin="1" Height="18" IsVisible="{Binding !IsSingerVisible}"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
-                        Content="{Binding Singer, TargetNullValue={StaticResource tracks.selectsinger}}" Click="SingerButtonClicked"
-                        ContextRequested="SingerButtonContextRequested" ToolTip.Tip="{Binding Singer}"/>
-                <Button Classes="clear" Margin="1" Height="18" IsVisible="{Binding !IsPhonemizerVisible}"
-                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
-                        Content="{Binding PhonemizerTag}" Click="PhonemizerButtonClicked" ContextRequested="PhonemizerButtonContextRequested"
-                        ToolTip.Tip="{Binding Phonemizer}" ContextMenu="{StaticResource PhonemizerMenuRes}"/>
-                <Grid ColumnDefinitions="*,auto" IsVisible="{Binding !IsRendererVisible}">
-                  <Button Grid.Column="0" Classes="clear" Margin="1"
-                          Height="18" HorizontalContentAlignment="Left" Focusable="False"
-                          Content="{Binding Renderer}" Click="RendererButtonClicked" ContextRequested="RendererButtonContextRequested"
-                          ToolTip.Tip="{DynamicResource tracks.selectrenderer}" ContextMenu="{StaticResource RendererMenuRes}"/>
-                  <Button Grid.Column="1" Margin="1" Padding="0" Height="18" Background="Transparent"
-                          HorizontalAlignment="Right" Click="TrackSettingsButtonClicked"
-                          ToolTip.Tip="{DynamicResource tracks.tracksettings}">
-                    <Path Classes="clear" Width="24" Height="24"
-                          Data="m 12.001453,14.34 a 2.35,2.35 0 0 1 -2.34,-2.34 2.35,2.35 0 0 1 2.34,-2.34 2.35,2.35 0 0 1 2.35,2.34 2.35,2.35 0 0 1 -2.35,2.35 m 4.98,-1.7 a 5.2,5.2 0 0 0 0,-1.32 l 1.41,-1.1 c 0.13,-0.1 0.16,-0.27 0.08,-0.42 l -1.34,-2.32 a 0.33,0.33 0 0 0 -0.4,-0.15 l -1.67,0.67 a 4.86,4.86 0 0 0 -1.14,-0.65 l -0.25,-1.78 a 0.34,0.34 0 0 0 -0.33,-0.28 h -2.68 c -0.17,0 -0.3,0.12 -0.33,0.28 l -0.25,1.78 c -0.42,0.16 -0.79,0.4 -1.14,0.65 l -1.66,-0.67 a 0.33,0.33 0 0 0 -0.41,0.15 l -1.34,2.32 a 0.33,0.33 0 0 0 0.08,0.43 l 1.41,1.09 a 5.73,5.73 0 0 0 0,1.32 l -1.41,1.11 a 0.33,0.33 0 0 0 -0.08,0.43 l 1.34,2.32 c 0.08,0.15 0.26,0.2 0.4,0.15 l 1.67,-0.68 c 0.35,0.27 0.71,0.5 1.14,0.66 l 0.25,1.78 c 0.02,0.16 0.16,0.28 0.33,0.28 h 2.68 c 0.17,0 0.3,-0.12 0.33,-0.28 l 0.25,-1.78 c 0.42,-0.17 0.79,-0.4 1.14,-0.66 l 1.66,0.68 c 0.15,0.05 0.33,0 0.41,-0.15 l 1.34,-2.32 a 0.34,0.34 0 0 0 -0.08,-0.43 l -1.41,-1.1 z"
-                          Fill="{StaticResource NeutralAccentBrush}"/>
-                  </Button>
-                </Grid>
+                <!-- Vocal rows -->
+                <StackPanel Spacing="2" IsVisible="{Binding IsVocal}">
+                  <Button Classes="clear" Margin="1" Height="18"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                          Content="{Binding Singer, TargetNullValue={StaticResource tracks.selectsinger}}" Click="SingerButtonClicked"
+                          ContextRequested="SingerButtonContextRequested" ToolTip.Tip="{Binding Singer}"/>
+                  <Button Classes="clear" Margin="1" Height="18"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                          Content="{Binding PhonemizerTag}" Click="PhonemizerButtonClicked" ContextRequested="PhonemizerButtonContextRequested"
+                          ToolTip.Tip="{Binding Phonemizer}" ContextMenu="{StaticResource PhonemizerMenuRes}"/>
+                  <Grid ColumnDefinitions="*,auto">
+                    <Button Grid.Column="0" Classes="clear" Margin="1"
+                            Height="18" HorizontalContentAlignment="Left" Focusable="False"
+                            Content="{Binding Renderer}" Click="RendererButtonClicked" ContextRequested="RendererButtonContextRequested"
+                            ToolTip.Tip="{DynamicResource tracks.selectrenderer}" ContextMenu="{StaticResource RendererMenuRes}"/>
+                    <Button Grid.Column="1" Margin="1" Padding="0" Height="18" Background="Transparent"
+                            HorizontalAlignment="Right" Click="TrackSettingsButtonClicked"
+                            ToolTip.Tip="{DynamicResource tracks.properties}">
+                      <Path Classes="clear" Width="24" Height="24"
+                            Data="m 12.001453,14.34 a 2.35,2.35 0 0 1 -2.34,-2.34 2.35,2.35 0 0 1 2.34,-2.34 2.35,2.35 0 0 1 2.35,2.34 2.35,2.35 0 0 1 -2.35,2.35 m 4.98,-1.7 a 5.2,5.2 0 0 0 0,-1.32 l 1.41,-1.1 c 0.13,-0.1 0.16,-0.27 0.08,-0.42 l -1.34,-2.32 a 0.33,0.33 0 0 0 -0.4,-0.15 l -1.67,0.67 a 4.86,4.86 0 0 0 -1.14,-0.65 l -0.25,-1.78 a 0.34,0.34 0 0 0 -0.33,-0.28 h -2.68 c -0.17,0 -0.3,0.12 -0.33,0.28 l -0.25,1.78 c -0.42,0.16 -0.79,0.4 -1.14,0.65 l -1.66,-0.67 a 0.33,0.33 0 0 0 -0.41,0.15 l -1.34,2.32 a 0.33,0.33 0 0 0 0.08,0.43 l 1.41,1.09 a 5.73,5.73 0 0 0 0,1.32 l -1.41,1.11 a 0.33,0.33 0 0 0 -0.08,0.43 l 1.34,2.32 c 0.08,0.15 0.26,0.2 0.4,0.15 l 1.67,-0.68 c 0.35,0.27 0.71,0.5 1.14,0.66 l 0.25,1.78 c 0.02,0.16 0.16,0.28 0.33,0.28 h 2.68 c 0.17,0 0.3,-0.12 0.33,-0.28 l 0.25,-1.78 c 0.42,-0.17 0.79,-0.4 1.14,-0.66 l 1.66,0.68 c 0.15,0.05 0.33,0 0.41,-0.15 l 1.34,-2.32 a 0.34,0.34 0 0 0 -0.08,-0.43 l -1.41,-1.1 z"
+                            Fill="{StaticResource NeutralAccentBrush}"/>
+                    </Button>
+                  </Grid>
+                </StackPanel>
+                <!-- Instrument rows -->
+                <StackPanel Spacing="2" IsVisible="{Binding IsInstrument}">
+                  <Button Classes="clear" Margin="1" Height="18"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                          Content="{Binding InstrumentName}" Click="InstrumentButtonClicked"
+                          ContextRequested="InstrumentButtonContextRequested" ToolTip.Tip="{Binding InstrumentToolTip}"/>
+                  <Button Classes="clear" Margin="1" Height="18"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                          Content="{Binding InstrumentSourceLabel}" Click="InstrumentButtonClicked"
+                          ContextRequested="InstrumentButtonContextRequested" ToolTip.Tip="{Binding InstrumentSourceToolTip}"/>
+                  <Button Classes="clear" Margin="1" Height="18"
+                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                          Content="{Binding InstrumentFlagsSummary}" Click="FlagsButtonClicked"
+                          ToolTip.Tip="{Binding InstrumentFlagsToolTip}"/>
+                </StackPanel>
+                <!-- Audio info -->
+                <TextBlock IsVisible="{Binding IsAudio}" Margin="4,2" FontSize="11" Text="{Binding AudioInfoText}"/>
               </StackPanel>
             </Flyout>
           </Button.Flyout>
@@ -188,8 +252,8 @@
           </ToggleButton.ContextMenu>
         </ToggleButton>
         <Button Grid.Row="3" Grid.Column="3" Margin="1" Padding="0" Width="18" Height="18" Background="Transparent"
-                      Click="TrackSettingsButtonClicked" IsVisible="{Binding IsRendererVisible}"
-                      ToolTip.Tip="{DynamicResource tracks.tracksettings}">
+                      Click="TrackSettingsButtonClicked" IsVisible="{Binding IsSettingsVisible}"
+                      ToolTip.Tip="{DynamicResource tracks.properties}">
           <Path Classes="clear" Height="18" Width="18"
                 Data="M9.001425 11.34a2.35 2.35 0 0 1-2.34-2.34 2.35 2.35 0 0 1 2.34-2.34 2.35 2.35 0 0 1 2.35 2.34 2.35 2.35 0 0 1-2.35 2.35m4.98-1.7a5.2 5.2 0 0 0 0-1.32l1.41-1.1c.13-.1.16-.27.08-.42l-1.34-2.32a.33.33 0 0 0-.4-.15l-1.67.67a4.86 4.86 0 0 0-1.14-.65l-.25-1.78a.34.34 0 0 0-.33-.28h-2.68c-.17 0-.3.12-.33.28l-.25 1.78c-.42.16-.79.4-1.14.65l-1.66-.67a.33.33 0 0 0-.41.15l-1.34 2.32a.33.33 0 0 0 .08.43l1.41 1.09a5.73 5.73 0 0 0 0 1.32l-1.41 1.11a.33.33 0 0 0-.08.43l1.34 2.32c.08.15.26.2.4 0.15l1.67-.68c.35.27.71.5 1.14.66l.25 1.78c.02.16.16.28.33.28h2.68c.17 0 .3-.12.33-.28l.25-1.78c.42-.17.79-.4 1.14-.66l1.66.68c.15.05.33 0 .41-.15l1.34-2.32a.34.34 0 0 0-.08-.43l-1.41-1.1z"
                 Fill="{StaticResource NeutralAccentBrush}"/>
@@ -250,6 +314,10 @@
       </Grid>
       <Grid.ContextMenu>
         <ContextMenu>
+          <MenuItem Classes="context" Header="{DynamicResource tracks.properties}" Command="{Binding OpenProperties}" IsVisible="{Binding !IsAudio}"/>
+          <MenuItem Classes="context" Header="{DynamicResource tracks.convert.toinstrument}" Command="{Binding ConvertToInstrument}" IsVisible="{Binding IsVocal}"/>
+          <MenuItem Classes="context" Header="{DynamicResource tracks.convert.tovocal}" Command="{Binding ConvertToVocal}" IsVisible="{Binding IsInstrument}"/>
+          <Separator/>
           <MenuItem Classes="context" Header="{DynamicResource tracks.remove}" Command="{Binding Remove}"/>
           <MenuItem Classes="context" Header="{DynamicResource tracks.moveup}" Command="{Binding MoveUp}"/>
           <MenuItem Classes="context" Header="{DynamicResource tracks.movedown}" Command="{Binding MoveDown}"/>
@@ -258,6 +326,7 @@
           <MenuItem Classes="context" Header="{DynamicResource tracks.duplicate}" Command="{Binding Duplicate}"/>
           <MenuItem Classes="context" Header="{DynamicResource tracks.duplicatesettings}" Command="{Binding DuplicateSettings}"/>
           <MenuItem Classes="context" Header="{DynamicResource dialogs.voicecolorremapping}" Command="{Binding VoiceColorRemapping}"/>
+          <MenuItem Classes="context" Header="{DynamicResource tracks.instrument.properties}" Click="FlagsButtonClicked" IsVisible="{Binding IsInstrument}"/>
           <Separator/>
           <MenuItem Classes="context" Header="{DynamicResource tracks.mixfx}" Command="{Binding OpenMixFxDialog}"/>
         </ContextMenu>

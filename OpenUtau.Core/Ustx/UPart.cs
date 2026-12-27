@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -130,6 +130,15 @@ namespace OpenUtau.Core.Ustx {
             }
             foreach (UNote note in notes) {
                 note.Validate(options, project, track, this);
+            }
+            // Instrument (and audio) tracks do not run a phonemizer or build
+            // render phrases. Instrument notes are synthesized by
+            // InstrumentRenderer from the notes, pitch curves and expressions.
+            if (track.TrackType != UTrackType.Vocal) {
+                lock (this) {
+                    renderPhrases.Clear();
+                }
+                return;
             }
             if (!options.SkipPhonemizer) {
                 var noteIndexes = new List<int>();

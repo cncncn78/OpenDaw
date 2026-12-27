@@ -1,13 +1,27 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Api;
 using OpenUtau.Core.Render;
+using OpenUtau.Core.Instruments;
 using OpenUtau.Classic;
 using Serilog;
 using YamlDotNet.Serialization;
 
 namespace OpenUtau.Core.Ustx {
+    /// <summary>
+    /// The three kinds of track OpenDaw knows. The numeric values are the
+    /// "1 / 2 / 3" track kinds in the UI: audio, vocal, instrument.
+    /// </summary>
+    public enum UTrackType {
+        /// <summary>Vocal track: the original OpenUtau singer, phonemizer and resampler workflow. Zero so old projects stay vocal.</summary>
+        Vocal = 0,
+        /// <summary>Audio track: plays imported mp3 / wav / ogg / flac parts.</summary>
+        Audio = 1,
+        /// <summary>Instrument track: DAW-style notes played by an OpenDaw instrument.</summary>
+        Instrument = 2,
+    }
+
     public class URenderSettings {
         public string renderer;
         public string resampler;
@@ -90,6 +104,15 @@ namespace OpenUtau.Core.Ustx {
         [YamlIgnore] public int TrackNo { set; get; }
         public string TrackName { get; set; } = "New Track";
         public string TrackColor { get; set; } = "Blue";
+        /// <summary>Audio, vocal or instrument. Missing in old projects, which default to vocal.</summary>
+        public UTrackType TrackType { get; set; } = UTrackType.Vocal;
+        /// <summary>The selected instrument id for an instrument track (see InstrumentManager).</summary>
+        public string InstrumentId { get; set; } = string.Empty;
+        /// <summary>UTAU-style flag string for an instrument track, e.g. "g-20 B35 H40 A120".</summary>
+        public string InstrumentFlags { get; set; } = string.Empty;
+        [YamlIgnore] public bool IsVocal => TrackType == UTrackType.Vocal;
+        [YamlIgnore] public bool IsAudio => TrackType == UTrackType.Audio;
+        [YamlIgnore] public bool IsInstrument => TrackType == UTrackType.Instrument;
         [YamlIgnore] public bool Muted { set; get; }
         public bool Mute { get; set; }
         public bool Solo { get; set; }
@@ -139,8 +162,87 @@ namespace OpenUtau.Core.Ustx {
             return project.expressions.TryGetValue(abbr, out descriptor);
         }
 
+        public static readonly string[] InstrumentNoteExpressions = {
+            Format.Ustx.VEL, Format.Ustx.VOL, Format.Ustx.ATK, Format.Ustx.DEC,
+            Format.Ustx.GEN, Format.Ustx.BRE, Format.Ustx.LPF, Format.Ustx.NORM,
+            Format.Ustx.MOD, Format.Ustx.SHFT,
+        };
+
+        /// <summary>Note-level parameters (numeric/options) consumed by an instrument source.</summary>
+        public static string[] GetInstrumentNoteExpressions(InstrumentSourceType source) => source switch {
+            InstrumentSourceType.Builtin => InstrumentNoteExpressions,
+            InstrumentSourceType.VST3 => new[] { Format.Ustx.VEL, Format.Ustx.SHFT },
+            _ => new[] { Format.Ustx.VEL },
+        };
+
+        /// <summary>
+        /// Expressions/curves usable in the piano roll for an instrument source:
+        /// note-level parameters plus the curves that source renders. Vocal tracks
+        /// keep the full project expression list.
+        /// </summary>
+        public static string[] GetInstrumentPianoRollExpressions(InstrumentSourceType source) => source switch {
+            InstrumentSourceType.Builtin => new[] {
+                Format.Ustx.DYN, Format.Ustx.PITD,
+                Format.Ustx.VEL, Format.Ustx.VOL, Format.Ustx.ATK, Format.Ustx.DEC,
+                Format.Ustx.GEN, Format.Ustx.GENC, Format.Ustx.BRE, Format.Ustx.BREC,
+                Format.Ustx.LPF, Format.Ustx.NORM, Format.Ustx.MOD,
+                Format.Ustx.SHFT, Format.Ustx.SHFC,
+            },
+            InstrumentSourceType.VST3 => new[] {
+                Format.Ustx.DYN, Format.Ustx.VEL, Format.Ustx.SHFT,
+            },
+            _ => new[] { Format.Ustx.DYN, Format.Ustx.VEL },
+        };
+
+        /// <summary>
+        /// The expression selector in the piano roll uses this list. For Instrument
+        /// tracks it only exposes expressions the current source actually consumes;
+        /// Vocal tracks keep every project expression.
+        /// </summary>
+        public List<UExpressionDescriptor> GetSupportedPianoRollExps(UProject project) {
+            var list = new List<UExpressionDescriptor>();
+            if (TrackType == UTrackType.Audio) {
+                return list;
+            }
+            if (TrackType == UTrackType.Instrument) {
+                var instrument = InstrumentManager.Inst.GetOrDefault(InstrumentId);
+                var abbrs = instrument.IsPlayable
+                    ? GetInstrumentPianoRollExpressions(instrument.SourceType)
+                    : new[] { Format.Ustx.DYN, Format.Ustx.VEL };
+                foreach (var abbr in abbrs) {
+                    if (TryGetExpDescriptor(project, abbr, out var descriptor)) {
+                        list.Add(descriptor);
+                    }
+                }
+                return list;
+            }
+            list.AddRange(project.expressions.Values);
+            return list;
+        }
+
         public List<UExpressionDescriptor> GetSupportedExps(UProject project) {
             var list = new List<UExpressionDescriptor>();
+            if (TrackType == UTrackType.Audio) {
+                return list;
+            }
+            if (TrackType == UTrackType.Instrument) {
+                // Only parameters the selected instrument source actually consumes
+                // are offered. Built-in synths read the ten note expressions below;
+                // hosted VST3 reads VEL + SHFT (plus the DYN curve), and VST2/SF2
+                // read VEL (plus DYN). Unknown/custom instrument expressions are
+                // not shown because no instrument can use them.
+                var instrument = InstrumentManager.Inst.GetOrDefault(InstrumentId);
+                var abbrs = instrument.IsPlayable
+                    ? GetInstrumentNoteExpressions(instrument.SourceType)
+                    : new[] { Format.Ustx.VEL };
+                foreach (var abbr in abbrs) {
+                    if (TryGetExpDescriptor(project, abbr, out var instrumentDescriptor)
+                        && instrumentDescriptor.type is UExpressionType.Numerical or UExpressionType.Options) {
+                        list.Add(instrumentDescriptor);
+                    }
+                }
+                return list;
+            }
             if (RendererSettings.Renderer == null) {
                 return list;
             }
@@ -223,6 +325,11 @@ namespace OpenUtau.Core.Ustx {
         public void BeforeSave() {
             singer = Singer?.Id;
             phonemizer = Phonemizer.GetType().FullName;
+            if (TrackType == UTrackType.Instrument && string.IsNullOrWhiteSpace(InstrumentId)) {
+                InstrumentId = InstrumentManager.DefaultInstrumentId;
+            }
+            InstrumentId ??= string.Empty;
+            InstrumentFlags ??= string.Empty;
             if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
                 VoiceColorNames = VoiceColorExp.options.ToArray();
             } else {
@@ -250,6 +357,15 @@ namespace OpenUtau.Core.Ustx {
                 }
             }
             if (RendererSettings == null) {
+                RendererSettings = new URenderSettings();
+            }
+            if (TrackType == UTrackType.Instrument && string.IsNullOrWhiteSpace(InstrumentId)) {
+                InstrumentId = InstrumentManager.DefaultInstrumentId;
+                InstrumentFlags ??= string.Empty;
+            }
+            if (TrackType == UTrackType.Audio) {
+                // Audio tracks have no singer, renderer or phonemizer.
+                Singer = null;
                 RendererSettings = new URenderSettings();
             }
             if (Singer != null && Singer.Found) {

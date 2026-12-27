@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -61,6 +61,9 @@ namespace OpenUtau.App.Controls {
                         }
                         header.ViewModel.JudgeMuted();
                         header.ViewModel.ManuallyRaise();
+                        // A track may have changed kind (Vocal <-> Instrument); the
+                        // row visibility is computed from the track in SetPosition.
+                        header.RefreshTypeLayout();
                     }
                     if (trackAdder != null) {
                         trackAdder.TrackNo = trackHeaders.Count;

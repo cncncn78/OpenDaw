@@ -19,9 +19,14 @@ namespace OpenUtau.App {
         private static int NSAppInitState;
         #endif
         public static FilePickerFileType ProjectFiles { get; } = new("Project Files") {
-            Patterns = new[] { "*.ustx", "*.vsqx", "*.ust", "*.mid", "*.midi", "*.ufdata", "*.musicxml", "*.svp" },
+            Patterns = new[] { "*.odp", "*.ustx", "*.vsqx", "*.ust", "*.mid", "*.midi", "*.ufdata", "*.musicxml", "*.svp" },
         };
-        public static FilePickerFileType USTX { get; } = new("USTX") {
+        // OpenDaw projects are .odp (plain-text YAML with the USTX schema).
+        // .ustx stays readable for legacy OpenUtau projects.
+        public static FilePickerFileType ODP { get; } = new("OpenDaw Project (*.odp)") {
+            Patterns = new[] { "*.odp" },
+        };
+        public static FilePickerFileType USTX { get; } = new("OpenUtau Project (*.ustx)") {
             Patterns = new[] { "*.ustx" },
         };
         public static FilePickerFileType VSQX { get; } = new("VSQX") {

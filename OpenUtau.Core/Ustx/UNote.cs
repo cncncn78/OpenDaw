@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -95,17 +95,27 @@ namespace OpenUtau.Core.Ustx {
             duration = Math.Max(10, duration);
             PositionMs = project.timeAxis.TickPosToMsPos(part.position + position);
             EndMs = project.timeAxis.TickPosToMsPos(part.position + End);
-            if (Prev != null && Prev.End > position) {
+            // Vocal parts are monophonic: overlapping notes are a note error. An
+            // instrument part is polyphonic (chords, layered voicings, unison
+            // stacks), so overlapping notes are legitimate and must keep their
+            // normal colour instead of turning grey as an error.
+            if (track.TrackType != UTrackType.Instrument && Prev != null && Prev.End > position) {
                 Error = true;
                 OverlapError = true;
                 return;
             }
             Error = false;
             OverlapError = false;
-            if (track.Singer == null || !track.Singer.Found || !track.Singer.Loaded) {
+            // Instrument notes are played by the OpenDaw synthesizer, not a
+            // singer, so a missing singer is not an error on an instrument track.
+            if (track.TrackType == UTrackType.Vocal
+                && (track.Singer == null || !track.Singer.Found || !track.Singer.Loaded)) {
                 Error |= true;
             }
             if (pitch.snapFirst) {
+                // On a polyphonic instrument track only a directly adjacent note
+                // (Prev.End == position) can supply a legato snap; an overlapping
+                // Prev is a chord sibling and must not pull this note's pitch.
                 if (Prev != null && Prev.End == position) {
                     pitch.data[0].Y = (Prev.AdjustedTone - AdjustedTone) * 10;
                 } else {
@@ -176,6 +186,13 @@ namespace OpenUtau.Core.Ustx {
             track.TryGetExpDescriptor(project, abbr, out var descriptor);
             var list = new List<Tuple<float, bool>>();
 
+            if (track.TrackType == UTrackType.Instrument) {
+                // Instrument notes have no phonemes: one value at index 0.
+                var exp = phonemeExpressions.FirstOrDefault(e => e.descriptor?.abbr == abbr || e.abbr == abbr);
+                list.Add(Tuple.Create(exp?.value ?? descriptor?.CustomDefaultValue ?? 0f, exp != null));
+                return list;
+            }
+
             if (phonemeIndexes != null && phonemeIndexes.Length > 0) {
                 int indexes = phonemeIndexes.LastOrDefault() + 1;
                 for (int i = 0; i < indexes; i++) {
@@ -201,6 +218,11 @@ namespace OpenUtau.Core.Ustx {
         public float?[] GetExpressionNoteHas(UProject project, UTrack track, string abbr) {
             var list = new List<float?>();
 
+            if (track.TrackType == UTrackType.Instrument) {
+                var exp = phonemeExpressions.FirstOrDefault(e => e.descriptor?.abbr == abbr || e.abbr == abbr);
+                return new float?[] { exp?.value };
+            }
+
             if (phonemeIndexes != null && phonemeIndexes.Length > 0) {
                 int indexes = phonemeIndexes.LastOrDefault() + 1;
                 UExpression? phonemeExp = null;
@@ -224,6 +246,18 @@ namespace OpenUtau.Core.Ustx {
                 return;
             }
             if (values.Length == 0) {
+                return;
+            }
+
+            if (track.TrackType == UTrackType.Instrument) {
+                // One note-wide value, independent of any phonemizer output.
+                phonemeExpressions.RemoveAll(exp => exp.descriptor?.abbr == abbr || exp.abbr == abbr);
+                if (values[0] is float value) {
+                    phonemeExpressions.Add(new UExpression(descriptor) {
+                        index = 0,
+                        value = value,
+                    });
+                }
                 return;
             }
 

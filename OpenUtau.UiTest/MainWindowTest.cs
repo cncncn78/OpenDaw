@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia;
@@ -33,12 +35,56 @@ namespace OpenUtau.UiTest {
                 return;
             }
             coreInitialized = true;
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             UpdaterDialog.CheckForUpdateEnabled = false;
             ToolsManager.Inst.Initialize();
+            EnsureTestSinger();
             SingerManager.Inst.Initialize();
             DocManager.Inst.Initialize(Thread.CurrentThread, TaskScheduler.FromCurrentSynchronizationContext());
             DocManager.Inst.PostOnUIThread = action => Avalonia.Threading.Dispatcher.UIThread.Post(action);
             DocManager.Inst.AddSubscriber(HeadlessUi.Errors);
+        }
+
+        /// <summary>
+        /// A tiny synthetic Classic voicebank so the properties dialog can be tested
+        /// with a real installed singer without depending on the local machine's
+        /// voicebanks. It is written into the test data folder, never into dist.
+        /// </summary>
+        static void EnsureTestSinger() {
+            try {
+                var root = Path.Combine(PathManager.Inst.SingersPath, "UiTestSinger");
+                Directory.CreateDirectory(root);
+                File.WriteAllText(Path.Combine(root, "character.txt"), "name=UiTestSinger\nimage=avatar.png\n", Encoding.ASCII);
+                File.WriteAllText(Path.Combine(root, "oto.ini"), "a.wav=a,0,200,0,100,0\n", Encoding.ASCII);
+                // A valid 1x1 PNG so loading the singer does not log "Avatar can't be found".
+                File.WriteAllBytes(Path.Combine(root, "avatar.png"), Convert.FromBase64String(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNsaPjPwMDAxAAGABefAgM45HnVAAAAAElFTkSuQmCC"));
+                var wav = Path.Combine(root, "a.wav");
+                if (!File.Exists(wav)) {
+                    const int sr = 44100;
+                    const int samples = sr / 5;
+                    using var fs = File.Create(wav);
+                    using var w = new BinaryWriter(fs);
+                    int dataBytes = samples * 2;
+                    w.Write(Encoding.ASCII.GetBytes("RIFF"));
+                    w.Write(36 + dataBytes);
+                    w.Write(Encoding.ASCII.GetBytes("WAVEfmt "));
+                    w.Write(16);
+                    w.Write((short)1);
+                    w.Write((short)1);
+                    w.Write(sr);
+                    w.Write(sr * 2);
+                    w.Write((short)2);
+                    w.Write((short)16);
+                    w.Write(Encoding.ASCII.GetBytes("data"));
+                    w.Write(dataBytes);
+                    for (int i = 0; i < samples; ++i) {
+                        w.Write((short)(Math.Sin(2 * Math.PI * 440 * i / sr) * 2000));
+                    }
+                }
+            } catch {
+                // The tests that need the singer skip when it is absent.
+            }
         }
 
         // Opens the main window as the splash window would, runs the test, then saves a screenshot

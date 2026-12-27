@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -35,6 +35,8 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial float AutoVibratoNoteLength { get; set; }
         [Reactive] public partial bool AutoVibratoToggle { get; set; }
         [Reactive] public partial bool IsNoteSelected { get; set; } = false;
+        [Reactive] public partial bool IsVocalTrack { get; set; } = true;
+        [Reactive] public partial bool IsInstrumentTrack { get; set; }
         [Reactive] public partial IReadOnlyList<MenuItemViewModel>? PhonemizerMenuItems { get; set; }
         public ReactiveCommand<string?, RxVoid> SelectPhonemizerCommand { get; }
         [Reactive] public partial bool IsPhonemizerEnabled { get; set; } = true;
@@ -221,6 +223,8 @@ namespace OpenUtau.App.ViewModels {
                 if (part.trackNo < 0) return;
                 this.Part = part as UVoicePart;
                 var track = DocManager.Inst.Project.tracks[part.trackNo];
+                IsVocalTrack = track.TrackType == UTrackType.Vocal;
+                IsInstrumentTrack = track.TrackType == UTrackType.Instrument;
                 foreach (var descriptor in track.GetSupportedExps(DocManager.Inst.Project)) {
                     if (descriptor.type is UExpressionType.Numerical or UExpressionType.Options) {
                         var viewModel = new NotePropertyExpViewModel(descriptor, this);
@@ -350,6 +354,12 @@ namespace OpenUtau.App.ViewModels {
             if (cmd is TrackChangePhonemizerCommand) {
                 RefreshPhonemizers();
                 this.RaisePropertyChanged(nameof(PhonemizerOverrideText));
+            }
+            // The selectable expression list depends on the track kind and, for
+            // Instrument tracks, on the selected instrument source (VST3 vs VST2/SF2
+            // vs built-in). Rebuild it when either changes.
+            if (cmd is TrackChangeInstrumentCommand || cmd is TrackChangeTypeCommand) {
+                LoadPart(Part);
             }
             if (note == null) { return; }
 

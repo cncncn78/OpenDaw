@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -88,6 +88,11 @@ namespace OpenUtau.Core {
         public string WavtoolsPath => Path.Combine(DataPath, "Wavtools");
         public string DependencyPath => Path.Combine(DataPath, "Dependencies");
         public string PluginsPath => Path.Combine(DataPath, "Plugins");
+        /// <summary>Dedicated instrument folder, a sibling of Singers / Resamplers / Wavtools.</summary>
+        public string InstrumentsPath => Path.Combine(DataPath, "Instruments");
+        public string InstrumentsVst3Path => Path.Combine(InstrumentsPath, "VST3");
+        public string InstrumentsVst2Path => Path.Combine(InstrumentsPath, "VST");
+        public string InstrumentsSoundFontsPath => Path.Combine(InstrumentsPath, "SoundFonts");
         public string DictionariesPath => Path.Combine(DataPath, "Dictionaries");
         public string TemplatesPath => Path.Combine(DataPath, "Templates");
         public string LogsPath => Path.Combine(DataPath, "Logs");

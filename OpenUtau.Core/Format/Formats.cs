@@ -136,7 +136,9 @@ namespace OpenUtau.Core.Format {
         public static void RecoveryProject(string[] files) {
             UProject project = ReadProject(files);
             if (project != null) {
-                string originalPath = project.FilePath.Replace("-autosave.ustx", ".ustx").Replace("-backup.ustx", ".ustx");
+                string originalPath = project.FilePath
+                    .Replace("-autosave.odp", ".odp").Replace("-backup.odp", ".odp")
+                    .Replace("-autosave.ustx", ".ustx").Replace("-backup.ustx", ".ustx");
                 if (File.Exists(originalPath)) {
                     project.FilePath = originalPath;
                 } else {

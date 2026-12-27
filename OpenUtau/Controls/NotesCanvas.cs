@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
@@ -541,9 +541,15 @@ namespace OpenUtau.App.Controls {
             leftTop += GetPlaybackBounceOffset(note);
             Point rightBottom = new Point(leftTop.X + size.Width, leftTop.Y + size.Height);
             bool hasError = note.Error;
+            // Instrument notes are played by the OpenDaw synth: they have no
+            // phonemes, so the phoneme-error and phonemizer-tag rendering is skipped
+            // and the note block shows its pitch name instead of a lyric.
+            bool isInstrument = Part != null
+                && Part.trackNo >= 0 && Part.trackNo < viewModel.Project.tracks.Count
+                && viewModel.Project.tracks[Part.trackNo].TrackType == UTrackType.Instrument;
 
             // Check for Phoneme Errors (mimicking PhonemeCanvas behavior)
-            if (!hasError && Part != null && Part.phonemes != null) {
+            if (!isInstrument && !hasError && Part != null && Part.phonemes != null) {
                 int phonemeCount = 0;
                 foreach (var p in Part.phonemes) {
                     if (p.Parent == note) {
@@ -577,11 +583,11 @@ namespace OpenUtau.App.Controls {
             if (Preferences.Default.NoteHoverGlow) {
                 DrawHoverGlow(context, leftTop, size, 2, brush, GetHoverGlow(note));
             }
-            if (TrackHeight < 10 || note.lyric.Length == 0) {
+            if (TrackHeight < 10) {
                 return;
             }
             // grey out the Phonemizer Transition Badges
-            if (ShowPhonemizerTags && TrackHeight >= 20) {
+            if (!isInstrument && ShowPhonemizerTags && TrackHeight >= 20) {
                 string currentOver = note.PhonemizerOverride ?? "";
                 bool isCurrentDefault = string.IsNullOrEmpty(currentOver) || currentOver.Equals("Default", StringComparison.OrdinalIgnoreCase);
                 string currentPh = isCurrentDefault ? "Default" : currentOver;
@@ -649,7 +655,10 @@ namespace OpenUtau.App.Controls {
                     }
                 }
             }
-            string displayLyric = note.lyric;
+            string displayLyric = isInstrument ? MusicMath.GetToneName(note.tone) : note.lyric;
+            if (string.IsNullOrEmpty(displayLyric)) {
+                return;
+            }
             int txtsize = 12;
             var textLayout = TextLayoutCache.Get(displayLyric, Brushes.White, txtsize);
             if (txtsize > size.Height) {

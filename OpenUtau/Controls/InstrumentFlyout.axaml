@@ -1,0 +1,126 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="using:OpenUtau.App.ViewModels"
+             mc:Ignorable="d" d:DesignWidth="650" d:DesignHeight="420"
+             x:Class="OpenUtau.App.Controls.InstrumentFlyout"
+             x:DataType="vm:InstrumentFlyoutViewModel" Width="650">
+  <UserControl.Styles>
+    <Style Selector="Button.tile">
+      <Setter Property="Width" Value="202"/>
+      <Setter Property="Height" Value="48"/>
+      <Setter Property="Padding" Value="3"/>
+      <Setter Property="Margin" Value="2"/>
+      <Setter Property="CornerRadius" Value="3"/>
+      <Setter Property="BorderThickness" Value="2"/>
+      <Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource NeutralAccentBrushSemi2}"/>
+      </Style>
+      <Style Selector="^:pressed /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource NeutralAccentBrush}"/>
+      </Style>
+    </Style>
+    <Style Selector="Button.tile.current /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush1}"/>
+      <Setter Property="BorderThickness" Value="2"/>
+    </Style>
+    <Style Selector="Button.tile.notPlayable">
+      <Setter Property="Opacity" Value="0.62"/>
+    </Style>
+    <Style Selector="Border.badge">
+      <Setter Property="Width" Value="38"/>
+      <Setter Property="Height" Value="36"/>
+      <Setter Property="CornerRadius" Value="3"/>
+      <Setter Property="Background" Value="{DynamicResource NeutralAccentBrushSemi}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="TextBlock.badgeText">
+      <Setter Property="FontSize" Value="8"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Foreground" Value="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+      <Setter Property="TextAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.footer">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource NeutralAccentBrushSemi}"/>
+      <Setter Property="CornerRadius" Value="3"/>
+      <Setter Property="Padding" Value="8,3"/>
+      <Setter Property="Height" Value="24"/>
+      <Setter Property="FontSize" Value="11"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Style Selector="^:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Background" Value="{DynamicResource NeutralAccentBrushSemi}"/>
+      </Style>
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <!-- Search and source-type filter -->
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="*,6,158" Margin="0,0,0,4">
+      <TextBox Name="SearchBox" Grid.Column="0" Height="26" Padding="5,4"
+               Text="{Binding SearchText}" PlaceholderText="Search instruments..."
+               KeyDown="SearchBoxKeyDown"/>
+      <ComboBox Grid.Column="2" Height="26" HorizontalAlignment="Stretch"
+                ItemsSource="{Binding Filters}" SelectedItem="{Binding SelectedFilter}"
+                ToolTip.Tip="Filter by sound source type"/>
+    </Grid>
+    <Border DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Margin="0,5,0,0" Padding="0,5,0,0"
+            BorderBrush="{DynamicResource NeutralAccentBrushSemi}">
+      <Grid ColumnDefinitions="Auto,6,Auto,6,Auto,*,Auto">
+        <Button Classes="footer" Grid.Column="0" Content="Rescan" Click="RescanClicked"
+                ToolTip.Tip="Scan the OpenDaw Instruments folder again"/>
+        <Button Classes="footer" Grid.Column="2" Content="Instruments folder" Click="OpenFolderClicked"
+                ToolTip.Tip="Open OpenDaw/Instruments (VST3, VST and SoundFonts)"/>
+        <Button Classes="footer" Grid.Column="4" Content="Install..." Click="InstallClicked"
+                ToolTip.Tip="Copy files from a folder into OpenDaw/Instruments: .vst3 bundles, 64-bit VST2 .dll instruments, .sf2 SoundFont banks"/>
+        <TextBlock Grid.Column="6" VerticalAlignment="Center" FontSize="10" Opacity="0.65"
+                   Text="VST3 · VST2 · SF2 hosted" TextTrimming="CharacterEllipsis"/>
+      </Grid>
+    </Border>
+    <Border DockPanel.Dock="Bottom" IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+            Background="{DynamicResource NeutralAccentBrushSemi}" CornerRadius="3" Padding="8,5" Margin="0,5,0,0">
+      <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" FontSize="11"/>
+    </Border>
+    <Panel>
+      <TextBlock IsVisible="{Binding IsEmpty}" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 Text="No instruments found. Use Rescan plug-ins."/>
+      <TextBlock IsVisible="{Binding NoMatch}" Margin="8" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 Text="No instrument matches this search or source filter."/>
+      <ScrollViewer Name="TileScroller" MaxHeight="310" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    IsVisible="{Binding !IsEmpty}">
+        <ItemsControl ItemsSource="{Binding Tiles}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal"/>
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:InstrumentTileViewModel">
+              <Button Classes="tile" Classes.current="{Binding IsCurrent}" Classes.notPlayable="{Binding !IsPlayable}"
+                      ToolTip.Tip="{Binding ToolTipText}" Click="TileClicked">
+                <Grid ColumnDefinitions="Auto,*">
+                  <Border Grid.Column="0" Classes="badge">
+                    <TextBlock Classes="badgeText" Text="{Binding SourceBadge}"/>
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1" Margin="6,0,0,0">
+                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                    <TextBlock Text="{Binding Subtitle}" FontSize="10" Opacity="0.72"
+                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                  </StackPanel>
+                </Grid>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Panel>
+  </DockPanel>
+</UserControl>

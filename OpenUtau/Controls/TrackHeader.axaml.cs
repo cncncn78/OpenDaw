@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
@@ -77,13 +77,31 @@ namespace OpenUtau.App.Controls {
             SetPosition();
         }
 
+        /// <summary>Re-applies the track-kind rows after a type conversion or refresh.</summary>
+        internal void RefreshTypeLayout() => SetPosition();
+
         private void SetPosition() {
             Canvas.SetLeft(this, 0);
             Canvas.SetTop(this, Offset.Y + (track?.TrackNo ?? 0) * trackHeight);
             if (ViewModel != null) {
-                ViewModel.IsSingerVisible = trackHeight >= ViewConstants.TrackHeightDelta * 3;
-                ViewModel.IsPhonemizerVisible = trackHeight >= ViewConstants.TrackHeightDelta * 4;
-                ViewModel.IsRendererVisible = trackHeight >= ViewConstants.TrackHeightDelta * 5;
+                var type = track?.TrackType ?? Core.Ustx.UTrackType.Vocal;
+                bool vocal = type == Core.Ustx.UTrackType.Vocal;
+                bool instrument = type == Core.Ustx.UTrackType.Instrument;
+                bool audio = type == Core.Ustx.UTrackType.Audio;
+                bool row1 = trackHeight >= ViewConstants.TrackHeightDelta * 3;
+                bool row2 = trackHeight >= ViewConstants.TrackHeightDelta * 4;
+                bool row3 = trackHeight >= ViewConstants.TrackHeightDelta * 5;
+                ViewModel.AvatarWidth = vocal ? double.NaN : 44;
+                ViewModel.IsSingerVisible = vocal && row1;
+                ViewModel.IsPhonemizerVisible = vocal && row2;
+                ViewModel.IsRendererVisible = vocal && row3;
+                ViewModel.IsInstrumentVisible = instrument && row1;
+                ViewModel.IsSourceVisible = instrument && row2;
+                ViewModel.IsFlagsVisible = instrument && row3;
+                ViewModel.IsAudioInfoVisible = audio && row1;
+                ViewModel.IsSettingsVisible = (vocal || instrument) && row3;
+                ViewModel.IsMoreVisible = (vocal && !ViewModel.IsRendererVisible)
+                    || (instrument && !ViewModel.IsFlagsVisible);
                 ViewModel.AvatarHeight = Math.Min(trackHeight - (ViewConstants.TrackHeightDefault - 100), 100);
             }
         }
@@ -147,6 +165,63 @@ namespace OpenUtau.App.Controls {
             }
         }
 
+        void InstrumentButtonClicked(object sender, RoutedEventArgs args) {
+            args.Handled = true;
+            ShowInstrumentFlyout(sender);
+        }
+
+        void InstrumentButtonContextRequested(object sender, ContextRequestedEventArgs args) {
+            args.Handled = true;
+            ShowInstrumentFlyout(sender);
+        }
+
+        void FlagsButtonClicked(object sender, RoutedEventArgs args) {
+            args.Handled = true;
+            ViewModel?.OpenInstrumentSettings();
+        }
+
+        void ShowInstrumentFlyout(object sender) {
+            if (ViewModel == null) {
+                return;
+            }
+            try {
+                Control anchor = InstrumentButton;
+                if (sender != InstrumentButton) {
+                    // Opened from the "⋯" flyout or the source-type row: close the
+                    // small flyout and anchor to a stable control instead of stacking.
+                    MoreButton.Flyout?.Hide();
+                    anchor = sender == SourceButton ? SourceButton : MoreButton;
+                }
+                var viewModel = new InstrumentFlyoutViewModel(() => ViewModel.Instrument, ViewModel.SelectInstrumentCommand);
+                var content = new InstrumentFlyout() { DataContext = viewModel };
+                // Open towards the larger side of the anchor so the picker stays on
+                // screen for tracks near the bottom (high-DPI / small work areas).
+                bool openAbove = false;
+                var topLevel = TopLevel.GetTopLevel(anchor);
+                var screen = topLevel?.Screens?.ScreenFromVisual(anchor);
+                if (screen != null) {
+                    double scaling = screen.Scaling > 0 ? screen.Scaling : 1;
+                    var area = screen.WorkingArea;
+                    double anchorTop = anchor.PointToScreen(new Point(0, 0)).Y;
+                    double anchorBottom = anchor.PointToScreen(new Point(0, anchor.Bounds.Height)).Y;
+                    double spaceBelow = area.Bottom - anchorBottom;
+                    double spaceAbove = anchorTop - area.Y;
+                    openAbove = spaceBelow < 400 * scaling && spaceAbove > spaceBelow;
+                }
+                var flyout = new Flyout() {
+                    Content = content,
+                    Placement = openAbove ? PlacementMode.TopEdgeAlignedLeft : PlacementMode.BottomEdgeAlignedLeft,
+                    ShowMode = FlyoutShowMode.Standard,
+                };
+                flyout.FlyoutPresenterClasses.Add("singerFlyout");
+                viewModel.CloseRequested += flyout.Hide;
+                content.FitToScreen(anchor);
+                flyout.ShowAt(anchor);
+            } catch (Exception e) {
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+            }
+        }
+
         void PhonemizerButtonClicked(object sender, RoutedEventArgs args) {
             ViewModel?.RefreshPhonemizers();
             PhonemizersMenu.Open((Control)sender);
@@ -197,13 +272,11 @@ namespace OpenUtau.App.Controls {
             args.Handled = true;
         }
 
-        async void TrackSettingsButtonClicked(object sender, RoutedEventArgs args) {
-            if (track?.Singer != null && track.Singer.Found) {
-                if (TopLevel.GetTopLevel(this) is Window window) {
-                    var dialog = new Views.TrackSettingsDialog(track);
-                    await dialog.ShowDialog(window);
-                }
-            }
+        void TrackSettingsButtonClicked(object sender, RoutedEventArgs args) {
+            // Vocal -> vocal properties (singer, phonemizer, renderer, graph, common
+            // track fields); Instrument -> instrument properties & flags. Vocal
+            // tracks can open this even before a singer has been selected.
+            ViewModel?.OpenProperties();
         }
 
         void VolumePointerPressed(object sender, PointerPressedEventArgs args) {

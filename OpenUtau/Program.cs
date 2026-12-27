@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -34,7 +34,10 @@ namespace OpenUtau.App {
             Log.Information($"{RuntimeInformation.OSDescription} " +
                 $"{RuntimeInformation.OSArchitecture} " +
                 $"{RuntimeInformation.ProcessArchitecture}");
-            Log.Information($"OpenUtau v{Assembly.GetEntryAssembly()?.GetName().Version} " +
+            // OpenDaw is a downstream fork; checking OpenUtau's release channel
+            // would offer an incompatible update and fails on offline machines.
+            OpenUtau.App.Views.UpdaterDialog.CheckForUpdateEnabled = false;
+            Log.Information($"OpenDaw v{Assembly.GetEntryAssembly()?.GetName().Version} " +
                 $"{RuntimeInformation.RuntimeIdentifier}");
             Log.Information($"Data path = {PathManager.Inst.DataPath}");
             Log.Information($"Cache path = {PathManager.Inst.CachePath}");

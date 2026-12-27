@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Api;
+using OpenUtau.Core.Instruments;
 using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.Core {
@@ -164,6 +165,71 @@ namespace OpenUtau.Core {
         }
         public override void Unexecute() {
             track.Phonemizer = oldPhonemizer;
+        }
+    }
+
+    /// <summary>Selects the instrument played by an instrument track.</summary>
+    public class TrackChangeInstrumentCommand : TrackCommand {
+        readonly string newInstrumentId;
+        readonly string oldInstrumentId;
+        public TrackChangeInstrumentCommand(UProject project, UTrack track, string newInstrumentId) {
+            this.project = project;
+            this.track = track;
+            this.newInstrumentId = newInstrumentId ?? string.Empty;
+            this.oldInstrumentId = track.InstrumentId ?? string.Empty;
+        }
+        public override string ToString() => "Change instrument";
+        public override void Execute() => track.InstrumentId = newInstrumentId;
+        public override void Unexecute() => track.InstrumentId = oldInstrumentId;
+    }
+
+    /// <summary>Changes the UTAU-style flag string of an instrument track.</summary>
+    public class TrackChangeInstrumentFlagsCommand : TrackCommand {
+        readonly string newFlags;
+        readonly string oldFlags;
+        public TrackChangeInstrumentFlagsCommand(UProject project, UTrack track, string newFlags) {
+            this.project = project;
+            this.track = track;
+            this.newFlags = (newFlags ?? string.Empty).Trim();
+            this.oldFlags = track.InstrumentFlags ?? string.Empty;
+        }
+        public override string ToString() => "Change instrument flags";
+        public override void Execute() => track.InstrumentFlags = newFlags;
+        public override void Unexecute() => track.InstrumentFlags = oldFlags;
+    }
+
+    /// <summary>
+    /// Switches a track between the Vocal and Instrument kinds. The existing
+    /// UVoicePart notes stay in place; vocal settings (singer, phonemizer,
+    /// renderer, expression graph) and instrument settings (instrument id,
+    /// flags) are all kept on the track, so switching back restores the other
+    /// side's setup. When the track becomes an Instrument without a selected
+    /// instrument, the default built-in instrument is assigned (and the old
+    /// empty id is restored on undo). Audio tracks are not converted here.
+    /// </summary>
+    public class TrackChangeTypeCommand : TrackCommand {
+        readonly UTrackType newType, oldType;
+        readonly string newInstrumentId, oldInstrumentId;
+        public TrackChangeTypeCommand(UProject project, UTrack track, UTrackType type) {
+            this.project = project;
+            this.track = track;
+            oldType = track.TrackType;
+            oldInstrumentId = track.InstrumentId ?? string.Empty;
+            newType = type;
+            newInstrumentId = type == UTrackType.Instrument && string.IsNullOrWhiteSpace(oldInstrumentId)
+                ? InstrumentManager.DefaultInstrumentId
+                : oldInstrumentId;
+        }
+        public override string ToString() => "Change track type";
+        public override void Execute() {
+            track.TrackType = newType;
+            if (newType == UTrackType.Instrument) {
+                track.InstrumentId = newInstrumentId;
+            }
+        }
+        public override void Unexecute() {
+            track.TrackType = oldType;
+            track.InstrumentId = oldInstrumentId;
         }
     }
 

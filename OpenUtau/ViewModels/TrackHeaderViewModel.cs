@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -11,6 +11,7 @@ using Avalonia.Styling;
 using OpenUtau.Api;
 using OpenUtau.App.Views;
 using OpenUtau.Core;
+using OpenUtau.Core.Instruments;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using ReactiveUI;
@@ -25,7 +26,32 @@ namespace OpenUtau.App.ViewModels {
         public Phonemizer Phonemizer => track.Phonemizer;
         public string PhonemizerTag => track.Phonemizer.Tag;
         public Core.Render.IRenderer Renderer => track.RendererSettings.Renderer;
+        // --- OpenDaw track kinds and instrument header rows ---
+        public bool IsVocal => track.TrackType == UTrackType.Vocal;
+        public bool IsAudio => track.TrackType == UTrackType.Audio;
+        public bool IsInstrument => track.TrackType == UTrackType.Instrument;
+        public string TrackTypeShort => IsInstrument ? "INST" : IsAudio ? "AUDIO" : "VOX";
+        public string TrackTypeLabel => IsInstrument ? "Instrument track" : IsAudio ? "Audio track" : "Vocal track";
+        public string AudioInfoText => "Audio clip · drop MP3 / WAV";
+        public UInstrument Instrument => InstrumentManager.Inst.GetOrDefault(track.InstrumentId);
+        public string InstrumentName => Instrument.Name;
+        public string InstrumentSourceLabel => Instrument.HeaderSourceLabel;
+        public string InstrumentSourceToolTip => $"{Instrument.SourceTypeDisplay} — {Instrument.Description}";
+        public string InstrumentFlagsSummary {
+            get {
+                var text = "Flags: " + InstrumentFlags.Summary(track.InstrumentFlags);
+                return text.Length > 30 ? text[..29] + "…" : text;
+            }
+        }
+        public string InstrumentFlagsToolTip => string.IsNullOrWhiteSpace(track.InstrumentFlags)
+            ? "Default instrument flags"
+            : "Instrument flags: " + track.InstrumentFlags;
+        public string InstrumentToolTip => $"{Instrument.Name} — {Instrument.SourceTypeDisplay}\n{Instrument.Description}";
+        public string AvatarToolTip => IsInstrument
+            ? $"{TrackTypeLabel}: {Instrument.Name} ({Instrument.SourceTypeDisplay})"
+            : IsAudio ? "Audio track" : (Singer?.Name ?? "Vocal track");
         public ReactiveCommand<USinger, RxVoid> SelectSingerCommand { get; }
+        public ReactiveCommand<UInstrument, RxVoid> SelectInstrumentCommand { get; }
         public IReadOnlyList<MenuItemViewModel>? PhonemizerMenuItems { get; set; }
         public ReactiveCommand<PhonemizerFactory, RxVoid> SelectPhonemizerCommand { get; }
         public IReadOnlyList<MenuItemViewModel>? RenderersMenuItems { get; set; }
@@ -41,9 +67,18 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial bool IsSelected { get; set; }
         [Reactive] public partial Bitmap? Avatar { get; set; }
         [Reactive] public partial double AvatarHeight { get; set; }
+        [Reactive] public partial double AvatarWidth { get; set; } = double.NaN;
         [Reactive] public partial bool IsSingerVisible { get; set; }
         [Reactive] public partial bool IsPhonemizerVisible { get; set; }
         [Reactive] public partial bool IsRendererVisible { get; set; }
+        // Instrument rows occupy the same three slots as singer / phonemizer /
+        // renderer do on a vocal track. Audio tracks only show the type badge.
+        [Reactive] public partial bool IsInstrumentVisible { get; set; }
+        [Reactive] public partial bool IsSourceVisible { get; set; }
+        [Reactive] public partial bool IsFlagsVisible { get; set; }
+        [Reactive] public partial bool IsAudioInfoVisible { get; set; }
+        [Reactive] public partial bool IsMoreVisible { get; set; }
+        [Reactive] public partial bool IsSettingsVisible { get; set; }
         [Reactive] public partial bool MixFxEnabled { get; set; }
         [Reactive] public partial IBrush HeaderBorderBrush { get; set; } = ThemeManager.NeutralAccentBrushSemi;
 
@@ -54,6 +89,7 @@ namespace OpenUtau.App.ViewModels {
         // Parameterless constructor for Avalonia preview only.
         public TrackHeaderViewModel() {
             SelectSingerCommand = ReactiveCommand.Create<USinger>(_ => { });
+            SelectInstrumentCommand = ReactiveCommand.Create<UInstrument>(_ => { });
             SelectPhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(_ => { });
             SelectRendererCommand = ReactiveCommand.Create<string>(_ => { });
             Activator = new ViewModelActivator();
@@ -79,6 +115,28 @@ namespace OpenUtau.App.ViewModels {
                 this.RaisePropertyChanged(nameof(Singer));
                 this.RaisePropertyChanged(nameof(Renderer));
                 RefreshAvatar();
+            });
+            SelectInstrumentCommand = ReactiveCommand.Create<UInstrument>(instrument => {
+                if (instrument == null || !instrument.IsPlayable || track.TrackType != UTrackType.Instrument) {
+                    return;
+                }
+                if (track.InstrumentId == instrument.Id) {
+                    return;
+                }
+                DocManager.Inst.StartUndoGroup("command.track.instrument");
+                DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentCommand(DocManager.Inst.Project, track, instrument.Id));
+                DocManager.Inst.EndUndoGroup();
+                // The instrument's PCM is content-addressed under hash 0; refresh
+                // the cache and waveform for the new engine right away.
+                DocManager.Inst.ExecuteCmd(new PreRenderNotification());
+                MessageBus.Current.SendMessage(new TracksRefreshEvent());
+                this.RaisePropertyChanged(nameof(Instrument));
+                this.RaisePropertyChanged(nameof(InstrumentName));
+                this.RaisePropertyChanged(nameof(InstrumentSourceLabel));
+                this.RaisePropertyChanged(nameof(InstrumentSourceToolTip));
+                this.RaisePropertyChanged(nameof(InstrumentToolTip));
+                this.RaisePropertyChanged(nameof(InstrumentFlagsSummary));
+                this.RaisePropertyChanged(nameof(InstrumentFlagsToolTip));
             });
             SelectPhonemizerCommand = ReactiveCommand.Create<PhonemizerFactory>(factory => {
                 if (track.Phonemizer.GetType() != factory.type) {
@@ -377,6 +435,19 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(Phonemizer));
             this.RaisePropertyChanged(nameof(PhonemizerTag));
             this.RaisePropertyChanged(nameof(Renderer));
+            this.RaisePropertyChanged(nameof(IsVocal));
+            this.RaisePropertyChanged(nameof(IsAudio));
+            this.RaisePropertyChanged(nameof(IsInstrument));
+            this.RaisePropertyChanged(nameof(TrackTypeShort));
+            this.RaisePropertyChanged(nameof(TrackTypeLabel));
+            this.RaisePropertyChanged(nameof(Instrument));
+            this.RaisePropertyChanged(nameof(InstrumentName));
+            this.RaisePropertyChanged(nameof(InstrumentSourceLabel));
+            this.RaisePropertyChanged(nameof(InstrumentSourceToolTip));
+            this.RaisePropertyChanged(nameof(InstrumentFlagsSummary));
+            this.RaisePropertyChanged(nameof(InstrumentFlagsToolTip));
+            this.RaisePropertyChanged(nameof(InstrumentToolTip));
+            this.RaisePropertyChanged(nameof(AvatarToolTip));
             this.RaisePropertyChanged(nameof(Mute));
             this.RaisePropertyChanged(nameof(Muted));
             this.RaisePropertyChanged(nameof(Solo));
@@ -446,6 +517,9 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.StartUndoGroup("command.track.duplicate");
             var newTrack = new UTrack(track.TrackName + "_copy") {
                 TrackNo = track.TrackNo + 1,
+                TrackType = track.TrackType,
+                InstrumentId = track.InstrumentId,
+                InstrumentFlags = track.InstrumentFlags,
                 Singer = track.Singer,
                 Phonemizer = track.Phonemizer,
                 RendererSettings = track.RendererSettings,
@@ -472,6 +546,9 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.StartUndoGroup("command.track.duplicate");
             DocManager.Inst.ExecuteCmd(new AddTrackCommand(DocManager.Inst.Project, new UTrack(track.TrackName + "_copy") {
                 TrackNo = track.TrackNo + 1,
+                TrackType = track.TrackType,
+                InstrumentId = track.InstrumentId,
+                InstrumentFlags = track.InstrumentFlags,
                 Singer = track.Singer,
                 Phonemizer = track.Phonemizer,
                 RendererSettings = track.RendererSettings,
@@ -489,6 +566,58 @@ namespace OpenUtau.App.ViewModels {
         public void VoiceColorRemapping() {
             if (track.Singer != null && track.Singer.Found && track.VoiceColorExp != null) {
                 DocManager.Inst.ExecuteCmd(new VoiceColorRemappingNotification(track.TrackNo, false));
+            }
+        }
+
+        /// <summary>Converts a Vocal track to an Instrument track (notes and both sides' settings are kept).</summary>
+        public void ConvertToInstrument() => ConvertTrackType(UTrackType.Instrument);
+
+        /// <summary>Converts an Instrument track to a Vocal track (notes and both sides' settings are kept).</summary>
+        public void ConvertToVocal() => ConvertTrackType(UTrackType.Vocal);
+
+        void ConvertTrackType(UTrackType type) {
+            if (track == null || track.TrackType == type || track.TrackType == UTrackType.Audio) {
+                return;
+            }
+            DocManager.Inst.StartUndoGroup("command.track.type");
+            DocManager.Inst.ExecuteCmd(new TrackChangeTypeCommand(DocManager.Inst.Project, track, type));
+            DocManager.Inst.EndUndoGroup();
+            Log.Information("Converted track {Track} to {Type}", track.TrackNo + 1, type);
+            MessageBus.Current.SendMessage(new TracksRefreshEvent());
+            MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
+            DocManager.Inst.ExecuteCmd(new PreRenderNotification());
+        }
+
+        /// <summary>Opens the instrument properties / flags dialog for an instrument track.</summary>
+        public void OpenInstrumentSettings() {
+            if (track.TrackType != UTrackType.Instrument) {
+                return;
+            }
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop && desktop.MainWindow != null) {
+                var dialog = new InstrumentSettingsDialog(track);
+                _ = dialog.ShowDialog(desktop.MainWindow);
+            }
+        }
+
+        /// <summary>
+        /// Opens the properties dialog for the track: the vocal properties dialog
+        /// for Vocal tracks (singer, phonemizer, renderer, resampler, graph and
+        /// common track fields) or the instrument properties / flags dialog for
+        /// Instrument tracks. Audio tracks keep their inline header controls.
+        /// </summary>
+        public async void OpenProperties() {
+            if (track == null) {
+                return;
+            }
+            if (track.TrackType == UTrackType.Instrument) {
+                OpenInstrumentSettings();
+                return;
+            }
+            if (track.TrackType == UTrackType.Vocal &&
+                Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop &&
+                desktop.MainWindow != null) {
+                var dialog = new TrackSettingsDialog(track);
+                await dialog.ShowDialog(desktop.MainWindow);
             }
         }
 

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
@@ -292,6 +292,9 @@ namespace OpenUtau.App.Views {
         }
 
         void OnMenuNew(object sender, RoutedEventArgs args) => NewProject();
+        void OnAddAudioTrack(object sender, RoutedEventArgs args) => viewModel.TracksViewModel.AddTrack(UTrackType.Audio);
+        void OnAddVocalTrack(object sender, RoutedEventArgs args) => viewModel.TracksViewModel.AddTrack(UTrackType.Vocal);
+        void OnAddInstrumentTrack(object sender, RoutedEventArgs args) => viewModel.TracksViewModel.AddTrack(UTrackType.Instrument);
         async void NewProject() {
             if (!DocManager.Inst.ChangesSaved && !await AskIfSaveAndContinue()) {
                 return;
@@ -308,6 +311,7 @@ namespace OpenUtau.App.Views {
             var files = await FilePicker.OpenFilesAboutProject(
                 this, "menu.file.open",
                 FilePicker.ProjectFiles,
+                FilePicker.ODP,
                 FilePicker.USTX,
                 FilePicker.VSQX,
                 FilePicker.UST,
@@ -413,8 +417,11 @@ namespace OpenUtau.App.Views {
         async void OnMenuSaveAs(object sender, RoutedEventArgs args) => await SaveAs();
         async Task SaveAs() {
             var file = await FilePicker.SaveFileAboutProject(
-                this, "menu.file.saveas", FilePicker.USTX);
+                this, "menu.file.saveas", FilePicker.ODP);
             if (!string.IsNullOrEmpty(file)) {
+                if (string.IsNullOrEmpty(Path.GetExtension(file))) {
+                    file += ".odp";
+                }
                 viewModel.SaveProject(file);
             }
         }
@@ -440,6 +447,7 @@ namespace OpenUtau.App.Views {
             var files = await FilePicker.OpenFilesAboutProject(
                 this, "menu.file.importtracks",
                 FilePicker.ProjectFiles,
+                FilePicker.ODP,
                 FilePicker.USTX,
                 FilePicker.VSQX,
                 FilePicker.UST,
@@ -1053,7 +1061,7 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnDrop(object? sender, DragEventArgs args) {
-            string[] ProjectExts = { ".ustx", ".ust", ".vsqx", ".ufdata", ".musicxml", ".mid", ".midi", ".svp" };
+            string[] ProjectExts = { ".odp", ".ustx", ".ust", ".vsqx", ".ufdata", ".musicxml", ".mid", ".midi", ".svp" };
             string[] ArchiveExts = { ".zip", ".rar", ".uar" };
             string[] AudioExts = { ".mp3", ".wav", ".ogg", ".flac", ".m4a" };
             string[] SupportedExts = ProjectExts

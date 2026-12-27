@@ -101,6 +101,16 @@ namespace OpenUtau.Core.Render {
                 }
                 return new RenderProjection(part, ++revision, Array.Empty<PhraseView>(), false);
             }
+            // Instrument parts are synthesized whole-part under hash 0; their
+            // waveform projection is the one rendered slot, just like a wave part.
+            if (part is UVoicePart instrumentPart && IsInstrumentPart(instrumentPart)) {
+                if (Planner.TryGetPhrasePcm(part, 0, out var instrument)) {
+                    var view = new PhraseView(0,
+                        new PhraseLayout(instrument.posMs, instrument.posMs + instrument.durMs, 0, instrument.durMs), true);
+                    return new RenderProjection(part, ++revision, new[] { view }, true);
+                }
+                return new RenderProjection(part, ++revision, Array.Empty<PhraseView>(), false);
+            }
             var phrases = ((UVoicePart)part).renderPhrases;
             var views = new PhraseView[phrases.Count];
             bool ready = phrases.Count > 0;
@@ -113,6 +123,14 @@ namespace OpenUtau.Core.Render {
                 views[i] = new PhraseView(phrase.hash, phrase.Layout, rendered);
             }
             return new RenderProjection(part, ++revision, views, ready);
+        }
+
+        private static bool IsInstrumentPart(UVoicePart part) {
+            var project = DocManager.Inst.Project;
+            return project != null
+                && part.trackNo >= 0
+                && part.trackNo < project.tracks.Count
+                && project.tracks[part.trackNo].TrackType == UTrackType.Instrument;
         }
 
         private void Pump() {

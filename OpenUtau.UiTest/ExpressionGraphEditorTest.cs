@@ -235,7 +235,8 @@ namespace OpenUtau.UiTest {
                 dialog.Show();
                 HeadlessUi.Flush();
                 // The renderer's default, then the graphs made for this renderer only.
-                var box = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.IsVisible);
+                // (The dialog also has color / singer / phonemizer / renderer combos now.)
+                var box = dialog.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "GraphBox");
                 Assert.Equal(new[] { $"{ThemeManagerString("tracks.expressiongraph.default")} (Graph A)", "Graph A", "Graph B" },
                     box.Items.Select(i => i!.ToString()));
                 Assert.Equal(0, box.SelectedIndex);

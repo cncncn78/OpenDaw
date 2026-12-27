@@ -213,7 +213,11 @@ namespace OpenUtau.Core {
                 string filename = untitled
                     ? "Untitled"
                     : Path.GetFileNameWithoutExtension(Project.FilePath);
-                string backup = Path.Join(dir, filename + "-backup.ustx");
+                string ext = untitled ? ".odp" : Path.GetExtension(Project.FilePath);
+                if (!string.Equals(ext, ".ustx", StringComparison.OrdinalIgnoreCase)) {
+                    ext = ".odp";
+                }
+                string backup = Path.Join(dir, filename + "-backup" + ext);
                 Log.Information($"Saving backup {backup}.");
                 Format.Ustx.AutoSave(backup, Project);
                 Log.Information($"Saved backup {backup}.");
@@ -241,8 +245,12 @@ namespace OpenUtau.Core {
                 string filename = untitled
                     ? "Untitled"
                     : Path.GetFileNameWithoutExtension(Project.FilePath);
+                string ext = untitled ? ".odp" : Path.GetExtension(Project.FilePath);
+                if (!string.Equals(ext, ".ustx", StringComparison.OrdinalIgnoreCase)) {
+                    ext = ".odp";
+                }
 
-                string backup = Path.Join(dir, filename + "-autosave.ustx");
+                string backup = Path.Join(dir, filename + "-autosave" + ext);
                 Log.Information($"Autosave {backup}.");
                 Format.Ustx.AutoSave(backup, Project);
                 Log.Information($"Autosaved {backup}.");

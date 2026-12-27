@@ -2,6 +2,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using OpenUtau.App.ViewModels;
+using OpenUtau.Core.Ustx;
 
 namespace OpenUtau.App.Controls {
     public partial class ExpSelector : UserControl {
@@ -23,6 +24,10 @@ namespace OpenUtau.App.Controls {
             InitializeComponent();
             DataContext = new ExpSelectorViewModel();
             ((ExpSelectorViewModel)DataContext!).Index = Index;
+        }
+
+        public void SetTrack(UTrack? track) {
+            (DataContext as ExpSelectorViewModel)?.SetTrack(track);
         }
 
         protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change) {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using OpenUtau.Core.Util;
@@ -199,6 +199,20 @@ namespace OpenUtau.Core.Ustx {
             }
             foreach (var part in parts) {
                 part.AfterLoad(this, tracks[part.trackNo]);
+            }
+            // OpenUtau 0.1.576 had no track types. A track that only carries wave
+            // parts was an audio track; anything with voice parts stays vocal.
+            for (int i = 0; i < tracks.Count; ++i) {
+                var track = tracks[i];
+                if (track.TrackType == UTrackType.Vocal) {
+                    bool hasWave = parts.Any(p => p.trackNo == i && p is UWavePart);
+                    bool hasVoice = parts.Any(p => p.trackNo == i && p is UVoicePart);
+                    if (hasWave && !hasVoice) {
+                        track.TrackType = UTrackType.Audio;
+                    }
+                } else if (track.TrackType == UTrackType.Audio) {
+                    track.Singer = null;
+                }
             }
             ExpressionGraph.ExpressionGraphProgram.LogProblems(this);
         }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -90,6 +90,12 @@ namespace OpenUtau.App.Controls {
             noteBatchEditCommand = ReactiveCommand.Create<BatchEdit>(async edit => {
                 var NotesVm = ViewModel?.NotesViewModel;
                 if (NotesVm == null || NotesVm.Part == null) {
+                    return;
+                }
+                // Auto Legato, Fix overlapping notes and Bake Pitch are Vocal-only
+                // batch edits. Guard here too, in case a command is invoked from a
+                // shortcut or a menu that was built before the track type changed.
+                if (!NoteBatchEditPolicy.IsAllowed(NotesVm.Project, NotesVm.Part, edit)) {
                     return;
                 }
                 try {
@@ -773,6 +779,13 @@ namespace OpenUtau.App.Controls {
             var pitchPointTool = tool == EditTools.PitchPointTool && args.KeyModifiers != cmdKey;
             var pitHitInfo = ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, pitchPointTool);
             if (pitHitInfo.Note != null) {
+                // The hit test only lets an unselected note through when it is the
+                // only note at this time. Select it now so the PIT edit is visibly
+                // attached to that note and the note properties follow along.
+                if (!ViewModel.NotesViewModel.Selection.Contains(pitHitInfo.Note)) {
+                    ViewModel.NotesViewModel.DeselectNotes();
+                    ViewModel.NotesViewModel.SelectNote(pitHitInfo.Note, false);
+                }
                 editState = new PitchPointEditState(control, ViewModel, this,
                     pitHitInfo.Note, pitHitInfo.Index, pitHitInfo.OnPoint, pitHitInfo.X, pitHitInfo.Y);
                 return;
@@ -872,6 +885,10 @@ namespace OpenUtau.App.Controls {
             if (ViewModel.NotesViewModel.ShowPitch) {
                 var pitHitInfo = ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, false);
                 if (pitHitInfo.Note != null) {
+                    if (!ViewModel.NotesViewModel.Selection.Contains(pitHitInfo.Note)) {
+                        ViewModel.NotesViewModel.DeselectNotes();
+                        ViewModel.NotesViewModel.SelectNote(pitHitInfo.Note, false);
+                    }
                     var shapes = new List<MenuItemViewModel>();
                     var currentShape = pitHitInfo.Note.pitch.data[pitHitInfo.Index].shape;
                     shapes.Add(new MenuItemViewModel(currentShape == PitchPointShape.io) {
@@ -958,7 +975,13 @@ namespace OpenUtau.App.Controls {
                         });
                         ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel() {
                             Header = ThemeManager.GetString("pianoroll.menu.notes"),
-                            Items = ViewModel.NoteBatchEdits.ToArray(),
+                            // Instrument tracks are polyphonic: hide the monophonic
+                            // Auto Legato / Fix overlapping notes and the anchor-pitch
+                            // (Bake Pitch) conversion that Vocal tracks keep.
+                            Items = ViewModel.NoteBatchEdits
+                                .Where(item => item.CommandParameter is not BatchEdit edit ||
+                                    NoteBatchEditPolicy.IsAllowed(ViewModel.NotesViewModel.Project, ViewModel.NotesViewModel.Part, edit))
+                                .ToArray(),
                         });
                         ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel() {
                             Header = ThemeManager.GetString("pianoroll.menu.lyrics"),
@@ -2104,6 +2127,14 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             var exps = new ExpSelector[] { expSelector1, expSelector2, expSelector3, expSelector4, expSelector5, expSelector6, expSelector7, expSelector8, expSelector9, expSelector10 };
+            var notesVm = ViewModel?.NotesViewModel;
+            UTrack? track = null;
+            if (notesVm?.Part != null && notesVm.Part.trackNo >= 0 && notesVm.Part.trackNo < notesVm.Project.tracks.Count) {
+                track = notesVm.Project.tracks[notesVm.Part.trackNo];
+            }
+            foreach (var selector in exps) {
+                selector.SetTrack(track);
+            }
             exps[DocManager.Inst.Project.expSecondary].SelectExp();
             exps[DocManager.Inst.Project.expPrimary].SelectExp();
         }

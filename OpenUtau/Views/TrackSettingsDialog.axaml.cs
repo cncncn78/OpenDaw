@@ -1,4 +1,4 @@
-﻿using Avalonia.Controls;
+using Avalonia.Controls;
 using Avalonia.Interactivity;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
@@ -18,6 +18,10 @@ namespace OpenUtau.App.Views {
 
         public void OnOkClicked(object sender, RoutedEventArgs e) {
             viewModel.Finish();
+            Close();
+        }
+
+        public void OnCancelClicked(object sender, RoutedEventArgs e) {
             Close();
         }
     }

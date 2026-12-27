@@ -1,4 +1,4 @@
-﻿<ResourceDictionary xmlns="https://github.com/avaloniaui"
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:system="clr-namespace:System;assembly=mscorlib"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
@@ -201,6 +201,26 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="dialogs.tracksettings.location">Location</system:String>
   <system:String x:Key="dialogs.tracksettings.renderer">Renderer</system:String>
   <system:String x:Key="dialogs.tracksettings.setasdefault">Set As Default</system:String>
+  <system:String x:Key="dialogs.vocalproperties.caption">Vocal Properties</system:String>
+  <system:String x:Key="dialogs.instrumentproperties.caption">Instrument Properties &amp; Flags</system:String>
+  <system:String x:Key="dialogs.trackproperties.trackSection">Track properties</system:String>
+  <system:String x:Key="dialogs.trackproperties.name">Track name</system:String>
+  <system:String x:Key="dialogs.trackproperties.color">Track color</system:String>
+  <system:String x:Key="dialogs.trackproperties.volume">Volume (dB)</system:String>
+  <system:String x:Key="dialogs.trackproperties.pan">Pan (L / R)</system:String>
+  <system:String x:Key="dialogs.trackproperties.type">Track type</system:String>
+  <system:String x:Key="dialogs.trackproperties.typeVocal">Vocal track</system:String>
+  <system:String x:Key="dialogs.trackproperties.typeAudio">Audio track</system:String>
+  <system:String x:Key="dialogs.trackproperties.typeInstrument">Instrument track</system:String>
+  <system:String x:Key="dialogs.trackproperties.rendererSettings">Renderer settings</system:String>
+  <system:String x:Key="dialogs.trackproperties.singer">Singer</system:String>
+  <system:String x:Key="dialogs.trackproperties.phonemizer">Phonemizer</system:String>
+  <system:String x:Key="dialogs.trackproperties.renderer">Renderer</system:String>
+  <system:String x:Key="dialogs.trackproperties.instrument">Instrument</system:String>
+  <system:String x:Key="dialogs.trackproperties.instrumentFlags">Instrument flags</system:String>
+  <system:String x:Key="dialogs.trackproperties.noSinger">(No singer)</system:String>
+  <system:String x:Key="dialogs.trackproperties.vocalHint">Edit this vocal track's name, color, volume and pan, and choose its singer, phonemizer and renderer. Track type can be swapped to Instrument in place: notes and both sides' settings are kept. Changes are applied together on OK and can be undone; reopen Properties to edit the other kind's fields. A singer's default phonemizer and a compatible renderer are selected automatically when you pick a singer; you can then override them.</system:String>
+  <system:String x:Key="dialogs.trackproperties.instrumentHint">Edit this instrument track's name, color, volume and pan, choose the instrument source, and edit its flags. Track type can be swapped to Vocal in place: notes, instrument id/flags and both sides' settings are kept. Changes are applied together on OK and can be undone; reopen Properties to edit the vocal fields. Only the Built-in synths interpret flags, pitch curves and note expressions; hosted VST3 / VST2 / SF2 instruments receive notes, velocity and the DYN curve.</system:String>
   <system:String x:Key="dialogs.transcribe.allnotfound">No transcription models are installed. Please install GAME via the Package Manager or download manually from {0}.</system:String>
   <system:String x:Key="dialogs.transcribe.caption">Transcribe Audio</system:String>
   <system:String x:Key="dialogs.transcribe.game.batchduration">Max Batch Duration (s)</system:String>
@@ -477,6 +497,7 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="menu.help.reportissue">Report Issue</system:String>
   <system:String x:Key="menu.help.wiki">OpenUtau Documentation</system:String>
   <system:String x:Key="menu.project">Project</system:String>
+  <system:String x:Key="menu.project.addtrack">Add Track</system:String>
   <system:String x:Key="menu.project.expressions">Expressions...</system:String>
   <system:String x:Key="menu.project.remaptimeaxis">Adjust Tempo (Preserve Timing)</system:String>
   <system:String x:Key="menu.tools">Tools</system:String>
@@ -1007,6 +1028,15 @@ General
   <system:String x:Key="tip.notes.zoomy">Scroll here to zoom vertically ▶</system:String>
   <system:String x:Key="tip.playback.loop">Loop playback</system:String>
 
+  <system:String x:Key="tracks.add">Add track</system:String>
+  <system:String x:Key="tracks.type.audio">Audio</system:String>
+  <system:String x:Key="tracks.type.vocal">Vocal</system:String>
+  <system:String x:Key="tracks.type.instrument">Instrument</system:String>
+  <system:String x:Key="tracks.add.audio.tip">Add an Audio track for mp3 / wav / ogg / flac clips</system:String>
+  <system:String x:Key="tracks.add.vocal.tip">Add a Vocal track with singer, phonemizer and resampler</system:String>
+  <system:String x:Key="tracks.add.instrument.tip">Add an Instrument track played by an OpenDaw instrument</system:String>
+  <system:String x:Key="tracks.instrument.source">Sound source type</system:String>
+  <system:String x:Key="tracks.instrument.flags">Instrument flags</system:String>
   <system:String x:Key="tracks.duplicate">Duplicate Track</system:String>
   <system:String x:Key="tracks.duplicatesettings">Duplicate Track Settings</system:String>
   <system:String x:Key="tracks.favorite">Favorites</system:String>
@@ -1043,6 +1073,10 @@ General
   <system:String x:Key="tracks.solo.unsoloall">Unsolo all</system:String>
   <system:String x:Key="tracks.trackcolor">Change track color</system:String>
   <system:String x:Key="tracks.tracksettings">Track Settings</system:String>
+  <system:String x:Key="tracks.properties">Properties...</system:String>
+  <system:String x:Key="tracks.convert.toinstrument">Convert to Instrument Track</system:String>
+  <system:String x:Key="tracks.convert.tovocal">Convert to Vocal Track</system:String>
+  <system:String x:Key="tracks.instrument.properties">Instrument Properties &amp; Flags...</system:String>
 
   <FontFamily x:Key="ui.fontfamily">Segoe UI,San Francisco,Helvetica Neue</FontFamily>
 

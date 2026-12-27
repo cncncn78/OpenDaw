@@ -31,9 +31,14 @@ namespace OpenUtau.App.ViewModels {
 
         ObservableCollection<UExpressionDescriptor> descriptors = new ObservableCollection<UExpressionDescriptor>();
         ObservableAsPropertyHelper<string> header;
+        private UTrack? track;
 
         public ExpSelectorViewModel() {
             DocManager.Inst.AddSubscriber(this);
+            // A track-type swap keeps the same track object; rebuild the selector
+            // list so Instrument tracks hide expressions they cannot use.
+            MessageBus.Current.Listen<TracksRefreshEvent>()
+                .Subscribe(_ => OnListChange());
             this.WhenAnyValue(x => x.DisplayMode)
                 .Subscribe(_ => RefreshBrushes());
             this.WhenAnyValue(x => x.Descriptor)
@@ -50,6 +55,11 @@ namespace OpenUtau.App.ViewModels {
                 .Subscribe(_ => RefreshBrushes());
             TagBrush = ThemeManager.ExpNameBrush;
             Background = ThemeManager.ExpBrush;
+            OnListChange();
+        }
+
+        public void SetTrack(UTrack? track) {
+            this.track = track;
             OnListChange();
         }
 
@@ -96,13 +106,40 @@ namespace OpenUtau.App.ViewModels {
         }
 
         private void OnListChange() {
+            var project = DocManager.Inst.Project;
             var selectedIndex = SelectedIndex;
+            var currentAbbr = Descriptor?.abbr;
             Descriptors.Clear();
-            DocManager.Inst.Project.expressions.Values.ToList().ForEach(Descriptors.Add);
+            if (track != null) {
+                foreach (var descriptor in track.GetSupportedPianoRollExps(project)) {
+                    Descriptors.Add(descriptor);
+                }
+            } else {
+                foreach (var descriptor in project.expressions.Values) {
+                    Descriptors.Add(descriptor);
+                }
+            }
             if (selectedIndex >= descriptors.Count) {
-                selectedIndex = Index;
+                selectedIndex = Math.Max(0, descriptors.Count - 1);
             }
             SelectedIndex = selectedIndex;
+            if (Descriptor != null) {
+                // If the current expression was hidden (e.g. PITD on an Instrument
+                // track, or a built-in-only curve after switching to a hosted synth),
+                // move the selector to a supported expression instead of keeping a
+                // stale, unusable item displayed.
+                var current = descriptors.FirstOrDefault(d => d.abbr == currentAbbr);
+                if (current != null) {
+                    Descriptor = current;
+                    SelectedIndex = descriptors.IndexOf(current);
+                } else if (descriptors.Count > 0) {
+                    selectedIndex = Math.Clamp(selectedIndex, 0, descriptors.Count - 1);
+                    SelectedIndex = selectedIndex;
+                    Descriptor = descriptors[selectedIndex];
+                } else {
+                    Descriptor = null;
+                }
+            }
         }
 
         private void OnSelectExp(SelectExpressionNotification cmd) {
@@ -110,8 +147,9 @@ namespace OpenUtau.App.ViewModels {
                 return;
             }
             if (cmd.SelectorIndex == Index) {
-                if (Descriptors[SelectedIndex].abbr != cmd.ExpKey) {
-                    SelectedIndex = Descriptors.IndexOf(Descriptors.First(d => d.abbr == cmd.ExpKey));
+                var target = Descriptors.FirstOrDefault(d => d.abbr == cmd.ExpKey);
+                if (target != null && Descriptors[SelectedIndex].abbr != cmd.ExpKey) {
+                    SelectedIndex = Descriptors.IndexOf(target);
                 }
                 DisplayMode = ExpDisMode.Visible;
             } else if (cmd.UpdateShadow) {

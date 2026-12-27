@@ -1,4 +1,4 @@
-﻿<Window xmlns="https://github.com/avaloniaui"
+<Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -63,6 +63,11 @@
             <MenuItem Header="{Binding RedoText}" InputGesture="Ctrl+Y" Command="{Binding Redo}" IsEnabled="{Binding CanRedo}"/>
           </MenuItem>
           <MenuItem Header="{DynamicResource menu.project}" IsEnabled="{Binding Page}">
+            <MenuItem Header="{DynamicResource menu.project.addtrack}">
+              <MenuItem Header="{DynamicResource tracks.type.audio}" Click="OnAddAudioTrack"/>
+              <MenuItem Header="{DynamicResource tracks.type.vocal}" Click="OnAddVocalTrack"/>
+              <MenuItem Header="{DynamicResource tracks.type.instrument}" Click="OnAddInstrumentTrack"/>
+            </MenuItem>
             <MenuItem Header="{DynamicResource menu.project.expressions}" Click="OnMenuExpressionss"/>
             <MenuItem Header="{DynamicResource menu.project.remaptimeaxis}" Click="OnMenuRemapTimeaxis"/>
           </MenuItem>
@@ -148,6 +153,11 @@
           </StackPanel>
           <!--Create new project or open existing project-->
           <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="8">
+            <StackPanel Spacing="0" Margin="0,0,0,6">
+              <TextBlock Text="OpenDaw" FontSize="32" FontWeight="Bold"/>
+              <TextBlock Text="DAW × OpenUtau  ·  Audio  /  Vocal  /  Instrument  ·  tune, arrange and play in one place"
+                         FontSize="12" Opacity="0.72"/>
+            </StackPanel>
             <TextBlock Text="{DynamicResource welcome.start}" FontSize="20"/>
             <WrapPanel Margin="-4" Orientation="Horizontal">
               <Button Margin="4" Click="OnMenuNew" Height="60" Padding="12">

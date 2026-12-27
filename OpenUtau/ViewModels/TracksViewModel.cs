@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Avalonia;
@@ -280,17 +280,60 @@ namespace OpenUtau.App.ViewModels {
             return new Size(ticks * TickWidth, tracks * TrackHeight);
         }
 
-        public void AddTrack() {
+        public void AddTrack() => AddTrack(UTrackType.Vocal);
+
+        /// <summary>Adds a new track of the requested kind (audio, vocal or instrument).</summary>
+        public void AddTrack(UTrackType trackType) {
             var project = DocManager.Inst.Project;
+            var track = CreateTrack(project, trackType);
+            track.TrackNo = project.tracks.Count;
             DocManager.Inst.StartUndoGroup("command.track.add");
-            DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, new UTrack(project) { TrackNo = project.tracks.Count() }));
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, track));
             DocManager.Inst.EndUndoGroup();
+        }
+
+        /// <summary>
+        /// Creates a typed track with a friendly default name, colour and (for an
+        /// instrument track) the default playable instrument.
+        /// </summary>
+        public static UTrack CreateTrack(UProject project, UTrackType trackType) {
+            string baseName = trackType switch {
+                UTrackType.Audio => "Audio",
+                UTrackType.Instrument => "Instrument",
+                _ => "Vocal",
+            };
+            int number = project.tracks.Count(t => t.TrackType == trackType) + 1;
+            string name = $"{baseName} {number}";
+            while (project.tracks.Any(t => string.Equals(t.TrackName, name, StringComparison.OrdinalIgnoreCase))) {
+                number++;
+                name = $"{baseName} {number}";
+            }
+            var track = new UTrack(project) {
+                TrackName = name,
+                TrackType = trackType,
+                TrackColor = trackType switch {
+                    UTrackType.Audio => "Green",
+                    UTrackType.Instrument => "Orange",
+                    _ => "Blue",
+                },
+            };
+            if (trackType == UTrackType.Instrument) {
+                track.InstrumentId = OpenUtau.Core.Instruments.InstrumentManager.DefaultInstrumentId;
+                track.InstrumentFlags = string.Empty;
+            }
+            return track;
         }
 
         public UPart? MaybeAddPart(Point point) {
             int trackNo = PointToTrackNo(point);
             var project = DocManager.Inst.Project;
-            if (trackNo >= project.tracks.Count) {
+            if (trackNo >= project.tracks.Count || trackNo < 0) {
+                return null;
+            }
+            // Audio tracks only carry imported audio; clicking their empty area
+            // must not create a vocal/instrument note part. Drop or import audio
+            // instead (Import Audio / drag files onto the window).
+            if (project.tracks[trackNo].TrackType == UTrackType.Audio) {
                 return null;
             }
             PointToLineTick(point, out int left, out int right);

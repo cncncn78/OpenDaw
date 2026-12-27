@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -7,6 +7,27 @@ using OpenUtau.Core.Format;
 using OpenUtau.Core.DiffSinger;
 
 namespace OpenUtau.Core.Editing {
+    /// <summary>
+    /// Track-kind rules for note batch edits. Instrument parts are polyphonic:
+    /// the monophonic convenience edits (Auto Legato, Fix overlapping notes)
+    /// and the PITD-to-anchor-pitch conversion are Vocal-track features only.
+    /// Vocal tracks keep all three; Instrument tracks must not run or show them.
+    /// </summary>
+    public static class NoteBatchEditPolicy {
+        public static bool IsVocalOnly(BatchEdit edit) =>
+            edit is AutoLegato or FixOverlap or BakePitch;
+
+        public static bool IsAllowed(UTrackType trackType, BatchEdit edit) =>
+            trackType != UTrackType.Instrument || !IsVocalOnly(edit);
+
+        public static bool IsAllowed(UProject project, UVoicePart? part, BatchEdit edit) {
+            if (part == null || part.trackNo < 0 || part.trackNo >= project.tracks.Count) {
+                return true;
+            }
+            return IsAllowed(project.tracks[part.trackNo].TrackType, edit);
+        }
+    }
+
     public class AddTailNote : BatchEdit {
         public string Name => name;
 
@@ -179,6 +200,9 @@ namespace OpenUtau.Core.Editing {
         }
 
         public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
+            if (!NoteBatchEditPolicy.IsAllowed(project, part, this)) {
+                return;
+            }
             var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
             notes.Sort((a, b) => a.position.CompareTo(b.position));
             docManager.StartUndoGroup("command.batch.note", true);
@@ -204,6 +228,9 @@ namespace OpenUtau.Core.Editing {
         }
 
         public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
+            if (!NoteBatchEditPolicy.IsAllowed(project, part, this)) {
+                return;
+            }
             var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();
             if (notes.Count == 0) {
                 return;
@@ -782,6 +809,9 @@ namespace OpenUtau.Core.Editing {
         }
 
         public void Run(UProject project, UVoicePart part, List<UNote> selectedNotes, DocManager docManager) {
+            if (!NoteBatchEditPolicy.IsAllowed(project, part, this)) {
+                return;
+            }
             TimeAxis timeAxis = project.timeAxis;
             const int pitchInterval = 5;
             var notes = selectedNotes.Count > 0 ? selectedNotes : part.notes.ToList();

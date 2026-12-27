@@ -1,8 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Instruments;
 using OpenUtau.Core.SignalChain;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -85,6 +86,14 @@ namespace OpenUtau.Core.Render {
         public int completedPhrases = 0;
     }
 
+    class InstrumentPartRequest {
+        public UVoicePart part;
+        public int trackNo;
+        public double offsetMs;
+        public double estimatedLengthMs;
+        public int channels;
+    }
+
     class RenderEngine {
         readonly UProject project;
         readonly int startTick;
@@ -137,7 +146,10 @@ namespace OpenUtau.Core.Render {
                     && request.phraseOffsetMs.Zip(request.phraseEstimatedLengthMs, (o, l) => o + l).Max() > startMs
                     && (double.IsPositiveInfinity(endMs) || request.phraseOffsetMs.Min() < endMs))
                 .ToArray();
-            // Session: specs for every voice phrase plus every loaded wave part.
+            // Instrument parts are synthesized as a whole-part PCM slot (hash 0)
+            // and share the same per-track fader / FX / pan chain as voice phrases.
+            var instrumentRequests = PrepareInstrumentRequests();
+            // Session: specs for every voice phrase, instrument part and loaded wave part.
             var specs = new List<MixPlanner.SlotSpec>();
             foreach (var request in requests) {
                 for (int i = 0; i < request.phrases.Length; ++i) {
@@ -145,6 +157,10 @@ namespace OpenUtau.Core.Render {
                         request.part, request.trackNo, request.phrases[i].hash,
                         request.phraseOffsetMs[i], request.phraseEstimatedLengthMs[i], 1));
                 }
+            }
+            foreach (var request in instrumentRequests) {
+                specs.Add(new MixPlanner.SlotSpec(
+                    request.part, request.trackNo, 0, request.offsetMs, request.estimatedLengthMs, request.channels));
             }
             Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)> waveTrims = null;
             foreach (var part in project.parts.OfType<UWavePart>()) {
@@ -193,6 +209,7 @@ namespace OpenUtau.Core.Render {
             }
             var task = Task.Run(() => {
                 RenderRequests(requests, newCancellation, playing: !wait, planner);
+                RenderInstruments(instrumentRequests, newCancellation.Token, planner);
             });
             task.ContinueWith(task => {
                 if (task.IsFaulted && !wait) {
@@ -234,7 +251,8 @@ namespace OpenUtau.Core.Render {
             }
             var trackMixes = new List<SlotMixSource>();
             var requests = PrepareRequests();
-            if (requests.Length == 0) {
+            var instrumentRequests = PrepareInstrumentRequests();
+            if (requests.Length == 0 && instrumentRequests.Length == 0 && !project.parts.OfType<UWavePart>().Any(p => p.Samples != null)) {
                 return trackMixes;
             }
             var specs = new List<MixPlanner.SlotSpec>();
@@ -245,18 +263,41 @@ namespace OpenUtau.Core.Render {
                         request.phraseOffsetMs[i], request.phraseEstimatedLengthMs[i], 1));
                 }
             }
+            foreach (var request in instrumentRequests) {
+                specs.Add(new MixPlanner.SlotSpec(
+                    request.part, request.trackNo, 0, request.offsetMs, request.estimatedLengthMs, request.channels));
+            }
+            Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)> waveTrims = null;
+            foreach (var part in project.parts.OfType<UWavePart>()) {
+                if (part.Samples == null) {
+                    continue;
+                }
+                var trim = part.GetTrimmedSamples(project);
+                if (waveTrims == null) {
+                    waveTrims = new Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)>();
+                }
+                waveTrims[part] = trim;
+                specs.Add(new MixPlanner.SlotSpec(part, part.trackNo, 0, trim.offsetMs, trim.estimatedLengthMs, trim.channels));
+            }
             planner.BeginSession(specs);
-            Enumerable.Range(0, requests.Max(req => req.trackNo) + 1)
-                .Select(trackNo => requests.Where(req => req.trackNo == trackNo).ToArray())
-                .ToList()
-                .ForEach(trackRequests => {
-                    if (trackRequests.Length == 0) {
-                        trackMixes.Add(null);
-                    } else {
-                        RenderRequests(trackRequests, newCancellation, false, planner);
-                        trackMixes.Add(planner.GetTrackSource(trackRequests[0].trackNo));
-                    }
-                });
+            for (int t = 0; t < project.tracks.Count; ++t) {
+                var trackRequests = requests.Where(req => req.trackNo == t).ToArray();
+                var trackInstruments = instrumentRequests.Where(req => req.trackNo == t).ToArray();
+                var trackWaves = waveTrims == null
+                    ? new List<UWavePart>()
+                    : waveTrims.Keys.Where(w => w.trackNo == t).ToList();
+                if (trackRequests.Length == 0 && trackInstruments.Length == 0 && trackWaves.Count == 0) {
+                    trackMixes.Add(null);
+                    continue;
+                }
+                foreach (var wave in trackWaves) {
+                    var trim = waveTrims![wave];
+                    planner.RegisterWavePcm(wave, trim.offsetMs, trim.estimatedLengthMs, trim.channels, trim.pcm);
+                }
+                RenderRequests(trackRequests, newCancellation, false, planner);
+                RenderInstruments(trackInstruments, newCancellation.Token, planner);
+                trackMixes.Add(planner.GetTrackSource(t));
+            }
             return trackMixes;
         }
 
@@ -274,6 +315,9 @@ namespace OpenUtau.Core.Render {
                     if (newCancellation.Token.IsCancellationRequested) {
                         return;
                     }
+                    // Instrument parts are quick to synthesize; refreshing them
+                    // first also makes their waveform appear while vocals render.
+                    RenderInstruments(PrepareInstrumentRequests(), newCancellation.Token, planner);
                     RenderRequests(PrepareRequests(), newCancellation, false, planner);
                 } catch (Exception e) {
                     if (!newCancellation.IsCancellationRequested) {
@@ -294,6 +338,8 @@ namespace OpenUtau.Core.Render {
             lock (project) {
                 parts = project.parts
                     .Where(part => part is UVoicePart && (trackNo == -1 || part.trackNo == trackNo))
+                    .Where(part => part.trackNo >= 0 && part.trackNo < project.tracks.Count
+                        && project.tracks[part.trackNo].TrackType == UTrackType.Vocal)
                     .Where(part => !Preferences.Default.SkipRenderingMutedTracks || !project.tracks[part.trackNo].Muted)
                     .Select(part => part as UVoicePart)
                     .ToArray();
@@ -325,6 +371,83 @@ namespace OpenUtau.Core.Render {
                 }
             }
             return requests;
+        }
+
+        /// <summary>
+        /// Parts that the OpenDaw instrument synth renders: every UVoicePart on an
+        /// instrument track. There is one whole-part PCM placement per part.
+        /// </summary>
+        private InstrumentPartRequest[] PrepareInstrumentRequests() {
+            var result = new List<InstrumentPartRequest>();
+            lock (project) {
+                foreach (var part in project.parts.OfType<UVoicePart>()) {
+                    if (trackNo != -1 && part.trackNo != trackNo) {
+                        continue;
+                    }
+                    if (part.trackNo < 0 || part.trackNo >= project.tracks.Count) {
+                        continue;
+                    }
+                    var track = project.tracks[part.trackNo];
+                    if (track.TrackType != UTrackType.Instrument) {
+                        continue;
+                    }
+                    if (Preferences.Default.SkipRenderingMutedTracks && track.Muted) {
+                        continue;
+                    }
+                    if (!InstrumentRenderer.TryEstimate(project, track, part, out double offsetMs, out double estimatedLengthMs)) {
+                        continue;
+                    }
+                    result.Add(new InstrumentPartRequest {
+                        part = part,
+                        trackNo = part.trackNo,
+                        offsetMs = offsetMs,
+                        estimatedLengthMs = estimatedLengthMs,
+                        channels = InstrumentRenderer.GetChannels(track),
+                    });
+                }
+            }
+            return result.ToArray();
+        }
+
+        /// <summary>
+        /// Synthesizes instrument parts and publishes them into the planner under
+        /// phrase hash 0. Failures mark the slot failed so one bad instrument can
+        /// never stall the transport.
+        /// </summary>
+        private void RenderInstruments(InstrumentPartRequest[] requests, CancellationToken cancellation, MixPlanner planner) {
+            if (requests.Length == 0 || cancellation.IsCancellationRequested) {
+                return;
+            }
+            foreach (var request in requests) {
+                if (cancellation.IsCancellationRequested) {
+                    break;
+                }
+                var track = project.tracks[request.trackNo];
+                try {
+                    if (InstrumentRenderer.TryRenderPart(project, track, request.part, out var audio)) {
+                        if (cancellation.IsCancellationRequested) {
+                            break;
+                        }
+                        planner.RegisterPcm(request.part, 0, audio.OffsetMs, audio.DurationMs, audio.Channels, audio.Pcm);
+                        planner.MarkPartComplete(request.part, new ulong[] { 0 });
+                        // Notify on the UI scheduler: ExecuteCmd logs a warning when
+                        // called from the render thread, and the waveform projection
+                        // must be invalidated on the UI thread anyway.
+                        var uiScheduler = DocManager.Inst.MainScheduler;
+                        if (uiScheduler != null) {
+                            Task.Factory.StartNew(
+                                () => DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()),
+                                CancellationToken.None, TaskCreationOptions.None, uiScheduler);
+                        }
+                    } else {
+                        // Empty part, a non-hosted plug-in, or nothing to play.
+                        planner.MarkFailed(request.part, 0);
+                    }
+                } catch (Exception e) {
+                    Log.Error(e, "Failed to render instrument part on track {Track}", request.trackNo);
+                    planner.MarkFailed(request.part, 0);
+                }
+            }
         }
 
         private void RenderRequests(

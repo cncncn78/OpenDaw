@@ -1,0 +1,197 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="using:OpenUtau.App.ViewModels"
+        x:DataType="vm:InstrumentSettingsViewModel"
+        mc:Ignorable="d"
+        x:Class="OpenUtau.App.Views.InstrumentSettingsDialog"
+        Icon="/Assets/open-utau.ico"
+        Title="{DynamicResource dialogs.instrumentproperties.caption}"
+        Width="660" Height="840" MinWidth="560" MinHeight="560"
+        WindowStartupLocation="CenterOwner" CanResize="True">
+  <Border Margin="{Binding $parent[Window].WindowDecorationMargin}">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="14,10,14,12">
+      <!-- Header -->
+      <StackPanel Grid.Row="0" Spacing="8">
+        <Grid ColumnDefinitions="Auto,*">
+          <Border Width="52" Height="52" CornerRadius="4" Background="{DynamicResource NeutralAccentBrushSemi}">
+            <TextBlock Text="{Binding InstrumentBadge}" FontSize="10" FontWeight="Bold"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                       Foreground="{DynamicResource SystemControlForegroundBaseHighBrush}"/>
+          </Border>
+          <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center" Spacing="2">
+            <TextBlock Text="{Binding InstrumentName}" FontSize="22" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding InstrumentMeta}" FontSize="11" Opacity="0.72"/>
+            <TextBlock Text="{Binding InstrumentStatus}" FontSize="11" Opacity="0.9"/>
+          </StackPanel>
+        </Grid>
+        <TextBlock Text="{Binding InstrumentDescription}" TextWrapping="Wrap" FontSize="12" Opacity="0.86"/>
+        <Border IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                Background="{DynamicResource NeutralAccentBrushSemi}" CornerRadius="3" Padding="8,6">
+          <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" FontSize="11"/>
+        </Border>
+      </StackPanel>
+
+      <!-- Scrollable parameters -->
+      <ScrollViewer Grid.Row="1" Margin="0,12,0,10" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="6" Margin="0,0,8,0">
+          <TextBlock Text="{DynamicResource dialogs.trackproperties.instrumentHint}" TextWrapping="Wrap" FontSize="11" Opacity="0.78"/>
+          <TextBlock Text="{DynamicResource dialogs.trackproperties.trackSection}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0"/>
+          <Grid ColumnDefinitions="110,*" RowDefinitions="Auto,6,Auto,6,Auto,6,Auto,6,Auto">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource dialogs.trackproperties.name}" VerticalAlignment="Center"/>
+            <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding TrackName, Mode=TwoWay}" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource dialogs.trackproperties.color}" VerticalAlignment="Center"/>
+            <ComboBox Grid.Row="2" Grid.Column="1" HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding Colors}" SelectedItem="{Binding SelectedColor, Mode=TwoWay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ColorChoice">
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Border Width="12" Height="12" CornerRadius="2" Background="{Binding Color.AccentColor}"/>
+                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                  </StackPanel>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="{DynamicResource dialogs.trackproperties.volume}" VerticalAlignment="Center"/>
+            <Grid Grid.Row="4" Grid.Column="1" ColumnDefinitions="*,54">
+              <Slider Grid.Column="0" Minimum="-24" Maximum="12" TickFrequency="0.5" IsSnapToTickEnabled="True"
+                      Value="{Binding Volume, Mode=TwoWay}" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{Binding Volume, StringFormat={}{0:+0.0;-0.0;0.0} dB}" FontFamily="monospace"
+                         VerticalAlignment="Center" TextAlignment="Right"/>
+            </Grid>
+            <TextBlock Grid.Row="6" Grid.Column="0" Text="{DynamicResource dialogs.trackproperties.pan}" VerticalAlignment="Center"/>
+            <Grid Grid.Row="6" Grid.Column="1" ColumnDefinitions="*,54">
+              <Slider Grid.Column="0" Minimum="-100" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                      Value="{Binding Pan, Mode=TwoWay}" VerticalAlignment="Center"/>
+              <TextBlock Grid.Column="1" Text="{Binding Pan, StringFormat={}{0:0}}" FontFamily="monospace"
+                         VerticalAlignment="Center" TextAlignment="Right"/>
+            </Grid>
+            <TextBlock Grid.Row="8" Grid.Column="0" Text="{DynamicResource dialogs.trackproperties.type}" VerticalAlignment="Center"/>
+            <ComboBox x:Name="TypeBox" Grid.Row="8" Grid.Column="1" HorizontalAlignment="Stretch"
+                      ItemsSource="{Binding TypeChoices}" SelectedItem="{Binding SelectedType, Mode=TwoWay}"/>
+          </Grid>
+
+          <TextBlock Text="{DynamicResource dialogs.trackproperties.instrument}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0"/>
+          <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Instruments}" SelectedItem="{Binding Instrument, Mode=TwoWay}"/>
+
+          <Border Height="1" Background="{DynamicResource NeutralAccentBrushSemi}" Margin="0,6,0,2"/>
+          <TextBlock Text="{DynamicResource dialogs.trackproperties.instrumentFlags}" FontSize="15" FontWeight="SemiBold"/>
+          <TextBlock TextWrapping="Wrap" FontSize="11" Opacity="0.75"
+                     Text="The original OpenUtau flag syntax: letters with an optional signed value, e.g. g-20 B35 H40 A120 D30 V25. Omit a flag to use the instrument default. The same flags are saved in the project file."/>
+          <TextBox Text="{Binding FlagsText, Mode=TwoWay}" PlaceholderText="default (no flags)" FontFamily="monospace"
+                   Height="30" Padding="6,5" Margin="0,2,0,2" ToolTip.Tip="UTAU-style flag string. Unknown flags are kept."/>
+          <TextBlock Text="{Binding DefaultFlagsHint}" FontSize="10" Opacity="0.65"/>
+
+          <!-- g Timbre -->
+          <Grid ColumnDefinitions="26,112,*,44" Margin="0,4,0,0" ToolTip.Tip="Timbre / gender. Negative is darker and rounder; positive is brighter.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="g" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Timbre" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="-100" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding G, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding G, StringFormat={}{0:0}}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+          <!-- B Breath -->
+          <Grid ColumnDefinitions="26,112,*,44" ToolTip.Tip="Breath and air noise mixed into the tone.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="B" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Breath" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding B, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding B, StringFormat={}{0:0}}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+          <!-- H Lowpass -->
+          <Grid ColumnDefinitions="26,112,*,44" ToolTip.Tip="Low-pass colour. 0 is open, 100 is dark and muffled.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="H" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Low-pass" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding H, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding H, StringFormat={}{0:0}}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+          <!-- A Attack -->
+          <Grid ColumnDefinitions="26,112,*,44" ToolTip.Tip="Attack time as a percentage of the instrument's natural attack.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="A" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Attack" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="0" Maximum="200" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding A, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding A, StringFormat={}{0:0}%}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+          <!-- D Decay -->
+          <Grid ColumnDefinitions="26,112,*,44" ToolTip.Tip="How quickly the note settles. 0 lets it ring; 100 damps it quickly.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="D" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Decay" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding D, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding D, StringFormat={}{0:0}}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+          <!-- S Sustain -->
+          <Grid ColumnDefinitions="26,112,*,44" ToolTip.Tip="Sustain level as a percentage of the instrument's natural sustain.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="S" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Sustain" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding S, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding S, StringFormat={}{0:0}%}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+          <!-- R Release -->
+          <Grid ColumnDefinitions="26,112,*,44" ToolTip.Tip="Release time as a percentage of the instrument's natural release.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="R" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Release" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="0" Maximum="200" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding R, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding R, StringFormat={}{0:0}%}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+          <!-- V Vibrato -->
+          <Grid ColumnDefinitions="26,112,*,44" ToolTip.Tip="Extra vibrato depth in cents, on top of the note's own vibrato envelope.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="V" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Vibrato" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="0" Maximum="200" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding V, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding V, StringFormat={}{0:0}ct}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+          <!-- P Normalize -->
+          <Grid ColumnDefinitions="26,112,*,44" ToolTip.Tip="Output drive and soft-clip amount. Higher is denser and louder.">
+            <Border Grid.Column="0" Width="18" Height="18" CornerRadius="3" Background="{DynamicResource NeutralAccentBrushSemi}" VerticalAlignment="Center">
+              <TextBlock Text="P" FontFamily="monospace" FontWeight="Bold" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <TextBlock Grid.Column="1" Text="Normalize" VerticalAlignment="Center"/>
+            <Slider Grid.Column="2" Classes="fader" Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True"
+                    Value="{Binding P, Mode=TwoWay}" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="3" Text="{Binding P, StringFormat={}{0:0}}" FontFamily="monospace" VerticalAlignment="Center" TextAlignment="Right"/>
+          </Grid>
+
+          <Border Height="1" Background="{DynamicResource NeutralAccentBrushSemi}" Margin="0,10,0,4"/>
+          <TextBlock Text="Curves &amp; note parameters" FontSize="15" FontWeight="SemiBold"/>
+          <TextBlock Text="{Binding CurvesHint}" TextWrapping="Wrap" FontSize="11" Opacity="0.78"/>
+          <Border Background="{DynamicResource NeutralAccentBrushSemi2}" CornerRadius="3" Padding="8,6">
+            <TextBlock Text="{Binding CurvesList}" TextWrapping="Wrap" FontSize="11" FontFamily="monospace" LineHeight="17"/>
+          </Border>
+          <TextBlock TextWrapping="Wrap" FontSize="11" Opacity="0.72" Margin="0,2,0,8"
+                     Text="Note-level values (VEL, VOL, ATK, DEC, GEN, BRE, LPF, MOD, SHFT) live in the note properties panel. Curves override flags and note values while drawn; flags remain the base sound of the track."/>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- Footer -->
+      <Grid Grid.Row="2" ColumnDefinitions="Auto,8,Auto,*,Auto,8,Auto">
+        <Button Grid.Column="0" Content="Reset flags" Click="ResetClicked"/>
+        <Button Grid.Column="2" Content="Instruments folder" Click="OpenFolderClicked"/>
+        <Button Grid.Column="4" Content="Cancel" Click="CancelClicked"/>
+        <Button Grid.Column="6" Content="OK" Click="OkClicked" MinWidth="84"/>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>
