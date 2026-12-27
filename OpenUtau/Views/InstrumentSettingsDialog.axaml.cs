@@ -28,6 +28,10 @@ namespace OpenUtau.App.Views {
             viewModel.ResetFlags();
         }
 
+        void ResetParamsClicked(object? sender, RoutedEventArgs e) {
+            viewModel.ResetParameters();
+        }
+
         void OpenFolderClicked(object? sender, RoutedEventArgs e) {
             viewModel.OpenInstrumentsFolder();
         }

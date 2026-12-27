@@ -1,6 +1,6 @@
 # NOTICE
 
-OpenDaw 1.4.4 is a derivative work built on **OpenUtau 0.1.576.0**.
+OpenDaw 1.5.0 is a derivative work built on **OpenUtau 0.1.576.0**.
 
 - Upstream project: OpenUtau — https://github.com/openutau/OpenUtau
 - Upstream tag: `0.1.576`
@@ -26,6 +26,7 @@ The clean OpenDaw release contains **only** the OpenDaw application, the 10 buil
 - **Track properties and type swap:** full Instrument / Vocal properties dialogs; in-place undoable Vocal ↔ Instrument conversion that keeps notes and both sides' settings; right-click conversion entries.
 - **UI and branding:** OpenDaw product/assembly name, version, window title, welcome page and splash wordmark; original OpenUtau icon; upstream update check disabled. Internal code namespaces remain `OpenUtau.*`.
 - **Fixes:** stereo hosted-instrument mix channel count; per-track export includes audio wave parts; `.ust` export `Project=` path follows the project extension; render no longer disposes a superseded `CancellationTokenSource` while an old render task may still read its token.
+- **Instrument parameters (1.5.0):** VST3/VST2 native parameters are enumerated from the hosted plug-in (hidden/read-only/program-change/bypass entries skipped), edited in the Instrument properties dialog (normalized 0..1 sliders, reset), stored per track as non-default `instrument_params` in `.odp`, applied before offline rendering, and included in the content hash that invalidates cached instrument PCM. Changing the instrument clears old parameters (undo restores them). Built-in synth parameters remain Flags/curves; SF2 stays on bank 0 / program 0 with no continuous parameters. Plug-in editors, presets and parameter automation envelopes are not implemented.
 - **Save resilience (1.4.4):** a failed Save writes a recovery copy into the app's Backups folder and reports the path plus a permissions/Controlled-folder-access hint; autosave falls back to the Backups folder when the project folder is not writable and only marks the project autosaved on success.
 - **Saving/recovery (1.4.3):** opening an `*-autosave.odp` / `*-backup.odp` file recovers the original project path (or an untitled project if the original is gone) instead of keeping the autosave path; a recovered project is treated as unsaved; a failed save no longer marks the project saved or changes its path.
 - **Editing (1.4.2):** Instrument tracks no longer auto-shorten/move other notes when a new note is drawn over them or an edge is dragged into a neighbour; Vocal tracks keep the original monophonic auto-trim.

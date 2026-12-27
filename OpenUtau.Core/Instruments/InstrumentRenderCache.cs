@@ -76,6 +76,14 @@ namespace OpenUtau.Core.Instruments {
             sb.Append("id:").Append(track.InstrumentId ?? string.Empty).Append('\n');
             sb.Append("type:").Append((int)track.TrackType).Append('\n');
             sb.Append("flags:").Append(track.InstrumentFlags ?? string.Empty).Append('\n');
+            // Native instrument parameter values change the PCM, so include them.
+            sb.Append("params:");
+            if (track.InstrumentParams != null) {
+                foreach (var kv in track.InstrumentParams.OrderBy(k => k.Key, StringComparer.Ordinal)) {
+                    sb.Append(kv.Key).Append('=').Append(kv.Value.ToString("R")).Append(';');
+                }
+            }
+            sb.Append('\n');
 
             // Source file identity: replacing a plug-in/SF2 on disk with the same id
             // must invalidate the cache. (Built-in synths have no source file.)

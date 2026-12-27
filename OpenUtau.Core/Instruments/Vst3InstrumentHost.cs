@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -451,6 +452,51 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
+        /// <summary>Lists editable native parameters (hidden/read-only/program-change/bypass entries are skipped).</summary>
+        public List<InstrumentParameterInfo> GetParameters() {
+            var list = new List<InstrumentParameterInfo>();
+            int count = plugin.GetParameterCount();
+            for (int i = 0; i < count; ++i) {
+                var info = plugin.GetParameterInfo(i);
+                if (info == null) {
+                    continue;
+                }
+                var flags = info.Flags;
+                if ((flags & ManagedParameterInfo.ParameterFlags.IsHidden) != 0
+                    || (flags & ManagedParameterInfo.ParameterFlags.IsReadOnly) != 0
+                    || (flags & ManagedParameterInfo.ParameterFlags.IsProgramChange) != 0
+                    || (flags & ManagedParameterInfo.ParameterFlags.IsBypass) != 0) {
+                    continue;
+                }
+                string title = (info.Title ?? string.Empty).Trim();
+                string shortTitle = (info.ShortTitle ?? string.Empty).Trim();
+                string name = title.Length > 0 ? title : shortTitle.Length > 0 ? shortTitle : $"Parameter {info.Id}";
+                list.Add(new InstrumentParameterInfo {
+                    Id = info.Id.ToString(CultureInfo.InvariantCulture),
+                    NumericId = info.Id,
+                    Name = name,
+                    Units = (info.Units ?? string.Empty).Trim(),
+                    DefaultValue = Math.Clamp(info.DefaultNormalizedValue, 0.0, 1.0),
+                    StepCount = Math.Max(0, info.StepCount),
+                    IsAutomatable = (flags & ManagedParameterInfo.ParameterFlags.CanAutomate) != 0,
+                });
+            }
+            return list;
+        }
+
+        /// <summary>Applies stored normalized parameter values before processing.</summary>
+        public void SetParameters(IReadOnlyDictionary<string, double>? values) {
+            if (values == null || values.Count == 0) {
+                return;
+            }
+            foreach (var kv in values) {
+                if (!uint.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out uint id)) {
+                    continue;
+                }
+                plugin.SetParameterNormalized(id, Math.Clamp(kv.Value, 0.0, 1.0));
+            }
+        }
+
         public void Dispose() {
             try {
                 plugin.AudioProcessor?.SetProcessing(false);
@@ -504,6 +550,37 @@ namespace OpenUtau.Core.Instruments {
             return true;
         }
 
+        /// <summary>Enumerates the plug-in's native parameters for the properties dialog.</summary>
+        public static InstrumentParameterSnapshot DescribeParameters(UInstrument instrument) {
+            lock (HostLock) {
+                var host = Vst3InstrumentHost.TryCreate(instrument, out string error);
+                if (host == null) {
+                    return new InstrumentParameterSnapshot {
+                        SupportsNativeParameters = false,
+                        Status = $"VST3 parameters unavailable: {error}",
+                    };
+                }
+                try {
+                    var parameters = host.GetParameters();
+                    return new InstrumentParameterSnapshot {
+                        Parameters = parameters,
+                        SupportsNativeParameters = parameters.Count > 0,
+                        Status = parameters.Count > 0
+                            ? $"VST3 native parameters ({parameters.Count}) — edits are saved with the project and applied on render."
+                            : "This VST3 plug-in exposes no editable parameters.",
+                    };
+                } catch (Exception e) {
+                    Log.Warning(e, "Could not read VST3 parameters for {Instrument}", instrument.Name);
+                    return new InstrumentParameterSnapshot {
+                        SupportsNativeParameters = false,
+                        Status = $"VST3 parameters unavailable: {e.Message}",
+                    };
+                } finally {
+                    host.Dispose();
+                }
+            }
+        }
+
         public static bool TryRenderPart(UProject project, UTrack track, UVoicePart part, UInstrument instrument, out InstrumentPartAudio audio) {
             audio = new InstrumentPartAudio();
             lock (HostLock) {
@@ -513,6 +590,7 @@ namespace OpenUtau.Core.Instruments {
                     return false;
                 }
                 try {
+                    host.SetParameters(track.InstrumentParams);
                     if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs)) {
                         return false;
                     }

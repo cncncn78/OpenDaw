@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using OpenUtau.Core.Ustx;
@@ -268,6 +269,39 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
+        /// <summary>Lists the VST2 plug-in's native parameters (normalized 0..1).</summary>
+        public List<InstrumentParameterInfo> GetParameters() {
+            var list = new List<InstrumentParameterInfo>();
+            foreach (var p in plugin.Parameters) {
+                string title = (p.Title ?? string.Empty).Trim();
+                string shortTitle = (p.ShortTitle ?? string.Empty).Trim();
+                string name = title.Length > 0 ? title : shortTitle.Length > 0 ? shortTitle : $"Parameter {p.Id}";
+                list.Add(new InstrumentParameterInfo {
+                    Id = p.Id.ToString(CultureInfo.InvariantCulture),
+                    NumericId = p.Id,
+                    Name = name,
+                    Units = (p.Units ?? string.Empty).Trim(),
+                    DefaultValue = Math.Clamp(p.DefaultValue, 0.0, 1.0),
+                    StepCount = Math.Max(0, p.StepCount),
+                    IsAutomatable = true,
+                });
+            }
+            return list;
+        }
+
+        /// <summary>Applies stored normalized parameter values before processing.</summary>
+        public void SetParameters(IReadOnlyDictionary<string, double>? values) {
+            if (values == null || values.Count == 0) {
+                return;
+            }
+            foreach (var kv in values) {
+                if (!uint.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out uint id)) {
+                    continue;
+                }
+                plugin.SetParameter(id, Math.Clamp(kv.Value, 0.0, 1.0));
+            }
+        }
+
         public void Dispose() {
             try {
                 plugin.Stop();
@@ -315,6 +349,37 @@ namespace OpenUtau.Core.Instruments {
             return true;
         }
 
+        /// <summary>Enumerates the plug-in's native parameters for the properties dialog.</summary>
+        public static InstrumentParameterSnapshot DescribeParameters(UInstrument instrument) {
+            lock (HostLock) {
+                var host = Vst2InstrumentHost.TryCreate(instrument, out string error);
+                if (host == null) {
+                    return new InstrumentParameterSnapshot {
+                        SupportsNativeParameters = false,
+                        Status = $"VST2 parameters unavailable: {error}",
+                    };
+                }
+                try {
+                    var parameters = host.GetParameters();
+                    return new InstrumentParameterSnapshot {
+                        Parameters = parameters,
+                        SupportsNativeParameters = parameters.Count > 0,
+                        Status = parameters.Count > 0
+                            ? $"VST2 native parameters ({parameters.Count}) — edits are saved with the project and applied on render."
+                            : "This VST2 plug-in exposes no editable parameters.",
+                    };
+                } catch (Exception e) {
+                    Log.Warning(e, "Could not read VST2 parameters for {Instrument}", instrument.Name);
+                    return new InstrumentParameterSnapshot {
+                        SupportsNativeParameters = false,
+                        Status = $"VST2 parameters unavailable: {e.Message}",
+                    };
+                } finally {
+                    host.Dispose();
+                }
+            }
+        }
+
         public static bool TryRenderPart(UProject project, UTrack track, UVoicePart part, UInstrument instrument, out InstrumentPartAudio audio) {
             audio = new InstrumentPartAudio();
             lock (HostLock) {
@@ -324,6 +389,7 @@ namespace OpenUtau.Core.Instruments {
                     return false;
                 }
                 try {
+                    host.SetParameters(track.InstrumentParams);
                     if (!host.Render(project, part, out var pcm, out int frames, out double offsetMs)) {
                         return false;
                     }

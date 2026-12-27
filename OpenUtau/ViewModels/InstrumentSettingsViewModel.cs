@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using OpenUtau.Core;
@@ -28,6 +29,10 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial double Pan { get; set; }
         public ObservableCollection<UInstrument> Instruments { get; } = new ObservableCollection<UInstrument>();
         [Reactive] public partial UInstrument Instrument { get; set; }
+        /// <summary>Native VST3/VST2 parameters of the selected instrument (empty for built-in/SF2).</summary>
+        public ObservableCollection<InstrumentParameterViewModel> Parameters { get; } = new ObservableCollection<InstrumentParameterViewModel>();
+        public bool HasParameters => Parameters.Count > 0;
+        [Reactive] public partial string ParameterStatus { get; set; } = string.Empty;
 
         public string InstrumentName => Instrument.Name;
         public string InstrumentBadge => Instrument.SourceTypeLabel;
@@ -63,9 +68,9 @@ namespace OpenUtau.App.ViewModels {
             ? "This entry cannot be played as an instrument track source (it may be an effect, a 32-bit VST2 module, or a file that failed to load). Install a 64-bit VST2/VST3 instrument or an SF2 bank, or choose a Built-in instrument."
             : Instrument.SourceType switch {
                 InstrumentSourceType.VST3 =>
-                    "Hosted VST3 instrument: notes, velocity (VEL) and initial tuning (tuning / SHFT) are sent to the plug-in; the DYN curve is applied to its stereo output. UTAU flags and per-note pitch curves (PITD / pitch points) are interpreted by the Built-in synths, not by third-party plug-ins.",
+                    "Hosted VST3 instrument: notes, velocity (VEL), initial tuning (tuning / SHFT) and the native parameters below are sent to the plug-in; the DYN curve is applied to its stereo output. UTAU flags and per-note pitch curves (PITD / pitch points) are interpreted by the Built-in synths, not by third-party plug-ins.",
                 InstrumentSourceType.VST =>
-                    "Hosted VST2 instrument (PluginUI.Host): notes and velocity (VEL) are sent as MIDI; the DYN curve is applied to its stereo output. VST2 has no per-note tuning or pitch curve, so PITD, pitch points and UTAU flags affect only the Built-in synths.",
+                    "Hosted VST2 instrument (PluginUI.Host): notes, velocity (VEL) and the native parameters below are sent as MIDI/parameter changes; the DYN curve is applied to its stereo output. VST2 has no per-note tuning or pitch curve, so PITD, pitch points and UTAU flags affect only the Built-in synths.",
                 InstrumentSourceType.SoundFont =>
                     "Hosted SoundFont bank (MeltySynth): bank 0 / program 0 is synthesized in-process from the .sf2; notes, velocity (VEL) and the DYN curve are applied. Preset selection, PITD, pitch points and UTAU flags are not applied to SF2 in this version.",
                 _ => string.Empty,
@@ -112,12 +117,17 @@ namespace OpenUtau.App.ViewModels {
             if (!Instruments.Any(i => i.Id == current.Id)) {
                 Instruments.Insert(0, current);
             }
+            originalInstrumentId = track.InstrumentId ?? string.Empty;
+            storedInstrumentParams = track.InstrumentParams == null
+                ? new Dictionary<string, double>()
+                : new Dictionary<string, double>(track.InstrumentParams);
             Instrument = Instruments.FirstOrDefault(i => i.Id == current.Id) ?? current;
             this.WhenAnyValue(x => x.Instrument).Subscribe(instrument => {
                 if (instrument != null) {
                     RaiseInstrumentProperties();
-                    if (!initializing && instrument.IsPlayable != current.IsPlayable) {
-                        // nothing else to refresh; flags stay as typed
+                    if (!initializing) {
+                        // A different instrument brings different native parameters.
+                        LoadInstrumentParameters();
                     }
                 }
             });
@@ -145,6 +155,58 @@ namespace OpenUtau.App.ViewModels {
             this.WhenAnyValue(x => x.V).Subscribe(_ => OnSliderChanged());
             this.WhenAnyValue(x => x.P).Subscribe(_ => OnSliderChanged());
             initializing = false;
+            LoadInstrumentParameters();
+        }
+
+        private readonly string originalInstrumentId;
+        private readonly Dictionary<string, double> storedInstrumentParams;
+        private bool parametersLoaded;
+
+        /// <summary>
+        /// Loads the selected instrument's native parameter list and fills sliders
+        /// from the track's stored values (same instrument only) or plug-in defaults.
+        /// VST3/VST2 enumeration instantiates the host once (cached per file stamp).
+        /// </summary>
+        private void LoadInstrumentParameters() {
+            Parameters.Clear();
+            var instrument = Instrument;
+            if (instrument == null) {
+                ParameterStatus = "No instrument selected.";
+                parametersLoaded = false;
+                this.RaisePropertyChanged(nameof(HasParameters));
+                return;
+            }
+            var snapshot = InstrumentParameterService.Describe(instrument);
+            ParameterStatus = snapshot.Status;
+            bool useStored = string.Equals(instrument.Id, originalInstrumentId, StringComparison.Ordinal);
+            foreach (var parameter in snapshot.Parameters) {
+                double value = parameter.DefaultValue;
+                if (useStored && storedInstrumentParams.TryGetValue(parameter.Id, out var stored)) {
+                    value = Math.Clamp(stored, 0.0, 1.0);
+                }
+                Parameters.Add(new InstrumentParameterViewModel(parameter, value));
+            }
+            parametersLoaded = snapshot.Parameters.Count > 0;
+            this.RaisePropertyChanged(nameof(HasParameters));
+        }
+
+        public void ResetParameters() {
+            foreach (var parameter in Parameters) {
+                parameter.Value = parameter.DefaultValue;
+            }
+        }
+
+        private static bool SameParams(IReadOnlyDictionary<string, double> a, IReadOnlyDictionary<string, double>? b) {
+            int count = 0;
+            if (b != null) {
+                foreach (var kv in b) {
+                    if (!a.TryGetValue(kv.Key, out var v) || Math.Abs(v - kv.Value) > 1e-9) {
+                        return false;
+                    }
+                    count++;
+                }
+            }
+            return count == a.Count;
         }
 
         void RaiseInstrumentProperties() {
@@ -237,7 +299,26 @@ namespace OpenUtau.App.ViewModels {
                 && (targetType == UTrackType.Vocal || targetType == UTrackType.Instrument)
                 && Track.TrackType != UTrackType.Audio;
 
-            if (!typeChanged && !flagsChanged && !nameChanged && !colorChanged && !volumeChanged && !panChanged && !instrumentChanged) {
+            // Native parameter values: only non-default entries are stored. When the
+            // instrument changes, old parameters belong to the old plug-in and are
+            // replaced (or cleared for built-in/SF2/no readable parameter list).
+            Dictionary<string, double> newParams;
+            bool parametersChanged;
+            if (parametersLoaded) {
+                newParams = new Dictionary<string, double>();
+                foreach (var parameter in Parameters) {
+                    if (Math.Abs(parameter.Value - parameter.DefaultValue) > 1e-9) {
+                        newParams[parameter.Parameter.Id] = Math.Clamp(parameter.Value, 0.0, 1.0);
+                    }
+                }
+                parametersChanged = instrumentChanged || !SameParams(newParams, Track.InstrumentParams);
+            } else {
+                newParams = instrumentChanged ? new Dictionary<string, double>() : new Dictionary<string, double>(Track.InstrumentParams ?? new Dictionary<string, double>());
+                parametersChanged = instrumentChanged;
+            }
+
+            if (!typeChanged && !flagsChanged && !nameChanged && !colorChanged && !volumeChanged && !panChanged
+                && !instrumentChanged && !parametersChanged) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.setting");
@@ -252,7 +333,9 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new ChangeTrackColorCommand(project, Track, SelectedColor!.Name));
                 }
                 if (instrumentChanged) {
-                    DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentCommand(project, Track, Instrument!.Id));
+                    DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentCommand(project, Track, Instrument!.Id, newParams));
+                } else if (parametersChanged) {
+                    DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentParamsCommand(project, Track, newParams));
                 }
                 if (flagsChanged) {
                     DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentFlagsCommand(project, Track, flags));
@@ -272,7 +355,7 @@ namespace OpenUtau.App.ViewModels {
             if (typeChanged) {
                 MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
             }
-            if (typeChanged || instrumentChanged || flagsChanged || nameChanged || colorChanged) {
+            if (typeChanged || instrumentChanged || flagsChanged || parametersChanged || nameChanged || colorChanged) {
                 DocManager.Inst.ExecuteCmd(new PreRenderNotification());
             }
         }

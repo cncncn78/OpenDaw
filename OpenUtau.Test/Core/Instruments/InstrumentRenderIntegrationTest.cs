@@ -106,10 +106,23 @@ namespace OpenUtau.Core.Instruments {
             Assert.Contains("VST3", instrument.HeaderSourceLabel);
             Assert.True(File.Exists(Path.Combine(PathManager.Inst.InstrumentsVst3Path, "Dexed.vst3", "Contents", "x86_64-win", "Dexed.vst3")));
 
+            // Native VST3 parameters must be enumerable and editable.
+            var vst3Params = InstrumentParameterService.Describe(instrument!);
+            Assert.True(vst3Params.SupportsNativeParameters, vst3Params.Status);
+            Assert.NotEmpty(vst3Params.Parameters);
+            Assert.All(vst3Params.Parameters, p => {
+                Assert.InRange(p.DefaultValue, 0.0, 1.0);
+                Assert.False(string.IsNullOrWhiteSpace(p.Name));
+                Assert.True(uint.TryParse(p.Id, out _), $"parameter id {p.Id} is not numeric");
+            });
+
             var project = OpenUtau.Core.Format.Ustx.Create();
             var track = project.tracks[2];
             track.InstrumentId = instrument!.Id;
             track.InstrumentFlags = "";
+            var vst3Pick = vst3Params.Parameters.FirstOrDefault(p => p.StepCount == 0 && p.IsAutomatable)
+                ?? vst3Params.Parameters[0];
+            track.InstrumentParams[vst3Pick.Id] = vst3Pick.DefaultValue > 0.5 ? 0.2 : 0.8;
             var part = new UVoicePart { trackNo = 2, position = 0, Duration = 1920, name = "Dexed" };
             part.notes.Add(project.CreateNote(60, 0, 960));
             part.notes.Add(project.CreateNote(64, 0, 960));
@@ -202,10 +215,23 @@ namespace OpenUtau.Core.Instruments {
             Assert.True(File.Exists(Path.Combine(PathManager.Inst.InstrumentsVst2Path, "Dexed.dll")));
             Assert.True(manager.Instruments.Any(i => i.SourceType == InstrumentSourceType.VST && i.IsPlayable));
 
+            // Native VST2 parameters must be enumerable and editable.
+            var vst2Params = InstrumentParameterService.Describe(instrument);
+            Assert.True(vst2Params.SupportsNativeParameters, vst2Params.Status);
+            Assert.NotEmpty(vst2Params.Parameters);
+            Assert.All(vst2Params.Parameters, p => {
+                Assert.InRange(p.DefaultValue, 0.0, 1.0);
+                Assert.False(string.IsNullOrWhiteSpace(p.Name));
+                Assert.True(uint.TryParse(p.Id, out _), $"parameter id {p.Id} is not numeric");
+            });
+
             var project = OpenUtau.Core.Format.Ustx.Create();
             var track = project.tracks[2];
             track.InstrumentId = instrument.Id;
             track.InstrumentFlags = "";
+            var vst2Pick = vst2Params.Parameters.FirstOrDefault(p => p.StepCount == 0)
+                ?? vst2Params.Parameters[0];
+            track.InstrumentParams[vst2Pick.Id] = vst2Pick.DefaultValue > 0.5 ? 0.2 : 0.8;
             var part = new UVoicePart { trackNo = 2, position = 0, Duration = 1920, name = "VST2 Dexed" };
             part.notes.Add(project.CreateNote(60, 0, 960));
             part.notes.Add(project.CreateNote(64, 0, 960));

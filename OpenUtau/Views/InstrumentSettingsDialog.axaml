@@ -75,6 +75,30 @@
           <TextBlock Text="{DynamicResource dialogs.trackproperties.instrument}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0"/>
           <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Instruments}" SelectedItem="{Binding Instrument, Mode=TwoWay}"/>
 
+          <!-- Native instrument parameters (VST3 / VST2): enumerated from the plug-in,
+               stored with the project and applied before rendering. -->
+          <Border Height="1" Background="{DynamicResource NeutralAccentBrushSemi}" Margin="0,6,0,2"/>
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Text="Instrument parameters" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Content="Reset parameters" Click="ResetParamsClicked"
+                    IsVisible="{Binding HasParameters}" Padding="8,3" FontSize="11"/>
+          </Grid>
+          <TextBlock Text="{Binding ParameterStatus}" TextWrapping="Wrap" FontSize="11" Opacity="0.78"/>
+          <ItemsControl ItemsSource="{Binding Parameters}" IsVisible="{Binding HasParameters}" Margin="0,2,0,4">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:InstrumentParameterViewModel">
+                <Grid ColumnDefinitions="150,*,62" Margin="0,1,0,1" ToolTip.Tip="{Binding ToolTip}">
+                  <TextBlock Grid.Column="0" Text="{Binding Name}" FontSize="11" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"/>
+                  <Slider Grid.Column="1" Minimum="0" Maximum="1" TickFrequency="0.001"
+                          Value="{Binding Value, Mode=TwoWay}" VerticalAlignment="Center"/>
+                  <TextBlock Grid.Column="2" Text="{Binding ValueText}" FontFamily="monospace" FontSize="11"
+                             VerticalAlignment="Center" TextAlignment="Right"/>
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
           <Border Height="1" Background="{DynamicResource NeutralAccentBrushSemi}" Margin="0,6,0,2"/>
           <TextBlock Text="{DynamicResource dialogs.trackproperties.instrumentFlags}" FontSize="15" FontWeight="SemiBold"/>
           <TextBlock TextWrapping="Wrap" FontSize="11" Opacity="0.75"

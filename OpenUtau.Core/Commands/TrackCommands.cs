@@ -172,15 +172,52 @@ namespace OpenUtau.Core {
     public class TrackChangeInstrumentCommand : TrackCommand {
         readonly string newInstrumentId;
         readonly string oldInstrumentId;
-        public TrackChangeInstrumentCommand(UProject project, UTrack track, string newInstrumentId) {
+        readonly Dictionary<string, double> oldParams;
+        readonly Dictionary<string, double> newParams;
+        /// <summary>
+        /// Switches the instrument source. Native parameter values belong to the
+        /// previous instrument, so they are cleared (or replaced with
+        /// <paramref name="newParams"/> when supplied) and restored on undo.
+        /// </summary>
+        public TrackChangeInstrumentCommand(UProject project, UTrack track, string newInstrumentId,
+                IReadOnlyDictionary<string, double>? newParams = null) {
             this.project = project;
             this.track = track;
             this.newInstrumentId = newInstrumentId ?? string.Empty;
             this.oldInstrumentId = track.InstrumentId ?? string.Empty;
+            this.oldParams = track.InstrumentParams == null
+                ? new Dictionary<string, double>()
+                : new Dictionary<string, double>(track.InstrumentParams);
+            this.newParams = newParams == null
+                ? new Dictionary<string, double>()
+                : new Dictionary<string, double>(newParams);
         }
         public override string ToString() => "Change instrument";
-        public override void Execute() => track.InstrumentId = newInstrumentId;
-        public override void Unexecute() => track.InstrumentId = oldInstrumentId;
+        public override void Execute() {
+            track.InstrumentId = newInstrumentId;
+            track.InstrumentParams = new Dictionary<string, double>(newParams);
+        }
+        public override void Unexecute() {
+            track.InstrumentId = oldInstrumentId;
+            track.InstrumentParams = new Dictionary<string, double>(oldParams);
+        }
+    }
+
+    /// <summary>Changes the stored native parameter values of an instrument track.</summary>
+    public class TrackChangeInstrumentParamsCommand : TrackCommand {
+        readonly Dictionary<string, double> newParams;
+        readonly Dictionary<string, double> oldParams;
+        public TrackChangeInstrumentParamsCommand(UProject project, UTrack track, IReadOnlyDictionary<string, double> newParams) {
+            this.project = project;
+            this.track = track;
+            this.newParams = new Dictionary<string, double>(newParams);
+            this.oldParams = track.InstrumentParams == null
+                ? new Dictionary<string, double>()
+                : new Dictionary<string, double>(track.InstrumentParams);
+        }
+        public override string ToString() => "Change instrument parameters";
+        public override void Execute() => track.InstrumentParams = new Dictionary<string, double>(newParams);
+        public override void Unexecute() => track.InstrumentParams = new Dictionary<string, double>(oldParams);
     }
 
     /// <summary>Changes the UTAU-style flag string of an instrument track.</summary>

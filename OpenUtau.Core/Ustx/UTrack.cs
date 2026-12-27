@@ -110,6 +110,12 @@ namespace OpenUtau.Core.Ustx {
         public string InstrumentId { get; set; } = string.Empty;
         /// <summary>UTAU-style flag string for an instrument track, e.g. "g-20 B35 H40 A120".</summary>
         public string InstrumentFlags { get; set; } = string.Empty;
+        /// <summary>
+        /// Native instrument parameter values (normalized 0..1) keyed by parameter
+        /// id (VST3/VST2 numeric id as text). Only non-default values are stored.
+        /// Built-in synths use Flags/curves; SF2 has no continuous parameters yet.
+        /// </summary>
+        public Dictionary<string, double> InstrumentParams { get; set; } = new Dictionary<string, double>();
         [YamlIgnore] public bool IsVocal => TrackType == UTrackType.Vocal;
         [YamlIgnore] public bool IsAudio => TrackType == UTrackType.Audio;
         [YamlIgnore] public bool IsInstrument => TrackType == UTrackType.Instrument;
@@ -330,6 +336,7 @@ namespace OpenUtau.Core.Ustx {
             }
             InstrumentId ??= string.Empty;
             InstrumentFlags ??= string.Empty;
+            InstrumentParams ??= new Dictionary<string, double>();
             if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
                 VoiceColorNames = VoiceColorExp.options.ToArray();
             } else {
