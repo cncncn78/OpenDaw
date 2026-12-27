@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出，以及音块 pitch 与 PITD 曲线两种音高编辑。
 
-**版本**：OpenDaw 1.5.0（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.6.0（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.5.0)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.6.0)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -27,7 +27,13 @@
 
 ### 乐器音源
 
-- `Instruments/` 是独立数据目录（与 `Singers/`、`Resamplers/`、`Wavtools/`、`Dependencies/`、`Plugins/` 平级）；只扫描这里，不扫描系统 VST 目录或其他 OpenUtau 安装。
+- `Instruments/` 是 OpenDaw 自己的音源数据目录（与 `Singers/`、`Resamplers/`、`Wavtools/`、`Dependencies/`、`Plugins/` 平级），优先扫描。
+- **本机音源自动识别（1.6.0）**：启动/Rescan 时自动扫描本机标准目录，识别已安装的乐器音源并直接列入选择器：
+  - VST3：`C:\Program Files\Common Files\VST3`、`%APPDATA%\VST3`、`%LOCALAPPDATA%\Programs\Common\VST3`
+  - VST2（64 位）：`Common Files\VST2`、`Common Files\VSTPlugins`、`Common Files\Steinberg\VstPlugins`、`Program Files\VSTPlugins`、`Program Files\Steinberg\VstPlugins`、`%USERPROFILE%\VSTPlugins`、`%APPDATA%\VSTPlugins` 等
+  - SoundFont：`Common Files\SoundFonts`、`Program Files\SoundFonts`、`Documents\SoundFonts`、`ProgramData\SoundFonts`、`Music\SoundFonts`、`%APPDATA%\SoundFonts`
+  - 也可用环境变量 `OPENDAW_SYSTEM_INSTRUMENT_ROOTS`（分号分隔多个目录）追加自定义位置。
+  - 识别项只读引用原位置，**不复制**进 `Instruments/`；轨头/属性/选择器显示为 `system · hosted` 并注明自动识别；按完整路径去重；`Rescan` 重新扫描。效果器仍标 `not an instrument`；仅支持 64 位 VST2；首次扫描会加载 VST2 模块校验类型，可能需要几秒。
 - 选择器内的 **Install...** 可安装 `.vst3`、64 位 VST2 `.dll`、`.sf2`；也可手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts` 后 **Rescan**。
 - 轨头标注来源：`Built-in` / `VST3 · hosted` / `VST · hosted` / `SF2 · hosted`；效果器或不可用模块会标记并跳过。
 - **乐器轨只显示当前音源能用的表情/参数**：内置合成器显示 `VEL/VOL/ATK/DEC/GEN/BRE/LPF/NORM/MOD/SHFT` 及 `DYN/PITD/GENC/BREC/SHFC`；VST3 显示 `VEL/SHFT` + `DYN`；VST2/SF2 显示 `VEL` + `DYN`；其他及自定义未知表情不显示。人声轨保持全部表情。
@@ -68,7 +74,7 @@
 
 ## 使用
 
-1. 解压 `OpenDaw-1.5.0-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.6.0-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
@@ -105,7 +111,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.5.0-win-x64.zip`、`OpenDaw-1.5.0-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.6.0-win-x64.zip`、`OpenDaw-1.6.0-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---

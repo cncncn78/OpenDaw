@@ -55,6 +55,12 @@ namespace OpenUtau.Core.Instruments {
         public string Description { get; set; } = string.Empty;
         public string Author { get; set; } = "OpenDaw";
         public string Path { get; set; } = string.Empty;
+        /// <summary>
+        /// True when the instrument was auto-detected in a standard system VST3 /
+        /// VST2 / SoundFont folder. It is used in place, not copied into OpenDaw's
+        /// Instruments folder; the user can still install a copy explicitly.
+        /// </summary>
+        public bool IsSystemDetected { get; set; }
         public string DefaultFlags { get; set; } = string.Empty;
         public string[] Tags { get; set; } = Array.Empty<string>();
 
@@ -114,7 +120,7 @@ namespace OpenUtau.Core.Instruments {
         public string StatusLabel => SourceType switch {
             InstrumentSourceType.Builtin => string.Empty,
             InstrumentSourceType.VST3 or InstrumentSourceType.VST or InstrumentSourceType.SoundFont => IsPlayable
-                ? "hosted"
+                ? (IsSystemDetected ? "system · hosted" : "hosted")
                 : (string.IsNullOrEmpty(StatusDetail) ? "not hosted" : StatusDetail),
             InstrumentSourceType.Sample => string.IsNullOrEmpty(StatusDetail) ? "not hosted" : StatusDetail,
             _ => string.Empty,

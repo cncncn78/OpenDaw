@@ -44,11 +44,19 @@ namespace OpenUtau.App.ViewModels {
         public bool IsVst3 => Instrument.SourceType == InstrumentSourceType.VST3;
         public bool IsExternal => Instrument.SourceType != InstrumentSourceType.Builtin;
         public string InstrumentStatus => !Instrument.IsPlayable
-            ? $"Installed in Instruments · {Instrument.StatusLabel}"
+            ? (Instrument.IsSystemDetected
+                ? $"Auto-detected on this PC · {Instrument.StatusLabel} · {Instrument.Path}"
+                : $"Installed in Instruments · {Instrument.StatusLabel}")
             : Instrument.SourceType switch {
-                InstrumentSourceType.VST3 => "VST3 instrument hosted in-process by OpenDaw · installed in Instruments/VST3",
-                InstrumentSourceType.VST => "VST2 instrument hosted in-process by OpenDaw · installed in Instruments/VST",
-                InstrumentSourceType.SoundFont => "SoundFont bank synthesized in-process by OpenDaw · installed in Instruments/SoundFonts",
+                InstrumentSourceType.VST3 => Instrument.IsSystemDetected
+                    ? "VST3 instrument auto-detected on this PC · hosted in-process · uses its original system folder (not copied)"
+                    : "VST3 instrument hosted in-process by OpenDaw · installed in Instruments/VST3",
+                InstrumentSourceType.VST => Instrument.IsSystemDetected
+                    ? "VST2 instrument auto-detected on this PC · hosted in-process · uses its original system folder (not copied)"
+                    : "VST2 instrument hosted in-process by OpenDaw · installed in Instruments/VST",
+                InstrumentSourceType.SoundFont => Instrument.IsSystemDetected
+                    ? "SoundFont bank auto-detected on this PC · synthesized in-process · uses its original system folder (not copied)"
+                    : "SoundFont bank synthesized in-process by OpenDaw · installed in Instruments/SoundFonts",
                 _ => "Built-in synthesis engine · playable now",
             };
         public bool IsPlayable => Instrument.IsPlayable;

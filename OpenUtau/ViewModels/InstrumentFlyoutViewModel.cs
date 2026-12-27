@@ -219,7 +219,7 @@ namespace OpenUtau.App.ViewModels {
 
         public void Rescan() {
             Rebuild(rescan: true);
-            Notice = $"已重新扫描 Instruments 文件夹：{InstrumentManager.Inst.BuiltinInstruments.Count} 个内置乐器，{InstrumentManager.Inst.PluginInstruments.Count} 个第三方乐器/音源。";
+            Notice = $"已重新扫描 Instruments 文件夹与本机标准音源目录：{InstrumentManager.Inst.BuiltinInstruments.Count} 个内置乐器，{InstrumentManager.Inst.PluginInstruments.Count} 个第三方乐器/音源（其中 {InstrumentManager.Inst.SystemInstruments.Count} 个为本机自动识别）。";
         }
 
         public void OpenInstrumentsFolder() {

@@ -31,16 +31,36 @@ namespace OpenUtau.Core.Instruments {
         private readonly List<UInstrument> instruments = new List<UInstrument>();
         private readonly Dictionary<string, UInstrument> byId = new Dictionary<string, UInstrument>();
         private readonly List<string> scanErrors = new List<string>();
+        private readonly List<string> extraSystemRoots;
+        private readonly bool scanSystemInstruments;
+        private readonly bool includeStandardSystemRoots;
 
         public IReadOnlyList<UInstrument> Instruments => instruments;
         public IReadOnlyList<UInstrument> BuiltinInstruments => instruments.Where(i => i.SourceType == InstrumentSourceType.Builtin).ToList();
         public IReadOnlyList<UInstrument> PluginInstruments => instruments.Where(i => i.SourceType != InstrumentSourceType.Builtin).ToList();
+        /// <summary>Instruments auto-detected in standard system folders (not copied into OpenDaw).</summary>
+        public IReadOnlyList<UInstrument> SystemInstruments => instruments.Where(i => i.IsSystemDetected).ToList();
         public IReadOnlyList<string> ScanErrors => scanErrors;
         public DateTime LastScanTime { get; private set; } = DateTime.MinValue;
 
         public UInstrument Default => Get(DefaultInstrumentId) ?? instruments.First(i => i.IsPlayable);
 
-        public InstrumentManager() {
+        public InstrumentManager() : this(null, true, true) {
+        }
+
+        /// <summary>
+        /// For tests/custom roots: scan the app's Instruments folder plus optional
+        /// extra roots. Standard system folders can be disabled for isolation.
+        /// </summary>
+        public InstrumentManager(IEnumerable<string>? extraSystemRoots, bool scanSystemInstruments = true,
+                bool includeStandardSystemRoots = true) {
+            this.extraSystemRoots = (extraSystemRoots ?? Enumerable.Empty<string>())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Select(p => p.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            this.scanSystemInstruments = scanSystemInstruments;
+            this.includeStandardSystemRoots = includeStandardSystemRoots;
             Refresh();
         }
 
@@ -55,22 +75,105 @@ namespace OpenUtau.Core.Instruments {
             return Get(id) ?? Default;
         }
 
+        /// <summary>Standard VST3 folders on this PC (64-bit locations; read-only detection).</summary>
+        public static IEnumerable<string> StandardVst3Roots() {
+            var roots = new List<string>();
+            void Add(string? path) => AddRoot(roots, path);
+            Add(Combine(Environment.SpecialFolder.CommonProgramFiles, "VST3"));
+            Add(Combine(Environment.SpecialFolder.ApplicationData, "VST3"));
+            Add(Combine(Environment.SpecialFolder.LocalApplicationData, "Programs", "Common", "VST3"));
+            return roots;
+        }
+
+        /// <summary>Standard 64-bit VST2 folders on this PC (read-only detection).</summary>
+        public static IEnumerable<string> StandardVst2Roots() {
+            var roots = new List<string>();
+            void Add(string? path) => AddRoot(roots, path);
+            Add(Combine(Environment.SpecialFolder.CommonProgramFiles, "VST2"));
+            Add(Combine(Environment.SpecialFolder.CommonProgramFiles, "VSTPlugins"));
+            Add(Combine(Environment.SpecialFolder.CommonProgramFiles, "Steinberg", "VST2"));
+            Add(Combine(Environment.SpecialFolder.CommonProgramFiles, "Steinberg", "VstPlugins"));
+            Add(Combine(Environment.SpecialFolder.ProgramFiles, "VSTPlugins"));
+            Add(Combine(Environment.SpecialFolder.ProgramFiles, "Steinberg", "VstPlugins"));
+            Add(Combine(Environment.SpecialFolder.ProgramFiles, "Steinberg", "VSTPlugins"));
+            Add(Combine(Environment.SpecialFolder.UserProfile, "VSTPlugins"));
+            Add(Combine(Environment.SpecialFolder.ApplicationData, "VSTPlugins"));
+            Add(Combine(Environment.SpecialFolder.LocalApplicationData, "Programs", "VSTPlugins"));
+            return roots;
+        }
+
+        /// <summary>Standard SoundFont folders on this PC (read-only detection).</summary>
+        public static IEnumerable<string> StandardSoundFontRoots() {
+            var roots = new List<string>();
+            void Add(string? path) => AddRoot(roots, path);
+            Add(Combine(Environment.SpecialFolder.CommonProgramFiles, "SoundFonts"));
+            Add(Combine(Environment.SpecialFolder.ProgramFiles, "SoundFonts"));
+            Add(Combine(Environment.SpecialFolder.MyDocuments, "SoundFonts"));
+            Add(Combine(Environment.SpecialFolder.CommonApplicationData, "SoundFonts"));
+            Add(Combine(Environment.SpecialFolder.UserProfile, "Music", "SoundFonts"));
+            Add(Combine(Environment.SpecialFolder.ApplicationData, "SoundFonts"));
+            return roots;
+        }
+
+        private static string? Combine(Environment.SpecialFolder folder, params string[] parts) {
+            string root = Environment.GetFolderPath(folder);
+            if (string.IsNullOrWhiteSpace(root)) {
+                return null;
+            }
+            return Path.Combine(new[] { root }.Concat(parts).ToArray());
+        }
+
+        private static void AddRoot(List<string> roots, string? path) {
+            if (!string.IsNullOrWhiteSpace(path) && !roots.Contains(path, StringComparer.OrdinalIgnoreCase)) {
+                roots.Add(path);
+            }
+        }
+
+        /// <summary>Extra directories from the constructor/tests and OPENDAW_SYSTEM_INSTRUMENT_ROOTS.</summary>
+        private IEnumerable<string> ExtraSystemRoots() {
+            if (!scanSystemInstruments) {
+                yield break;
+            }
+            foreach (var root in extraSystemRoots) {
+                yield return root;
+            }
+            string env = Environment.GetEnvironmentVariable("OPENDAW_SYSTEM_INSTRUMENT_ROOTS") ?? string.Empty;
+            foreach (var raw in env.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) {
+                string root = raw.Trim().Trim('"');
+                if (!string.IsNullOrWhiteSpace(root)) {
+                    yield return root;
+                }
+            }
+        }
+
+        private IEnumerable<string> SystemRoots(IEnumerable<string> standard) {
+            if (!scanSystemInstruments) {
+                return Array.Empty<string>();
+            }
+            var roots = new List<string>();
+            if (includeStandardSystemRoots) {
+                foreach (var root in standard) {
+                    AddRoot(roots, root);
+                }
+            }
+            foreach (var root in ExtraSystemRoots()) {
+                AddRoot(roots, root);
+            }
+            return roots;
+        }
+
         /// <summary>
-        /// Only the dedicated OpenDaw Instruments folder is scanned. Plug-ins are
-        /// installed by the user into this folder (or copied there by the picker's
-        /// Install button); system VST folders and an existing OpenUtau install are
-        /// never linked or reused.
+        /// App-local Instruments folders are scanned first; then standard system
+        /// VST3 / VST2 / SoundFont folders are auto-detected (read-only, no copy).
         /// </summary>
         public IEnumerable<string> Vst3SearchPaths {
             get {
                 var paths = new List<string>();
-                void Add(string? path) {
-                    if (!string.IsNullOrWhiteSpace(path) && !paths.Contains(path, StringComparer.OrdinalIgnoreCase)) {
-                        paths.Add(path);
-                    }
+                AddRoot(paths, PathManager.Inst.InstrumentsVst3Path);
+                AddRoot(paths, PathManager.Inst.InstrumentsPath);
+                foreach (var root in SystemRoots(StandardVst3Roots())) {
+                    AddRoot(paths, root);
                 }
-                Add(PathManager.Inst.InstrumentsVst3Path);
-                Add(PathManager.Inst.InstrumentsPath);
                 return paths;
             }
         }
@@ -78,15 +181,23 @@ namespace OpenUtau.Core.Instruments {
         public IEnumerable<string> Vst2SearchPaths {
             get {
                 var paths = new List<string>();
-                void Add(string? path) {
-                    if (!string.IsNullOrWhiteSpace(path) && !paths.Contains(path, StringComparer.OrdinalIgnoreCase)) {
-                        paths.Add(path);
-                    }
+                AddRoot(paths, PathManager.Inst.InstrumentsVst2Path);
+                foreach (var root in SystemRoots(StandardVst2Roots())) {
+                    AddRoot(paths, root);
                 }
-                Add(PathManager.Inst.InstrumentsVst2Path);
                 return paths;
             }
         }
+
+        private static bool IsSystemPath(string fullPath) {
+            string appRoot = Path.GetFullPath(PathManager.Inst.InstrumentsPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string full = Path.GetFullPath(fullPath);
+            return !(full.Equals(appRoot, StringComparison.OrdinalIgnoreCase)
+                || full.StartsWith(appRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string SystemKey(string fullPath) => Path.GetFullPath(fullPath).Replace('\\', '/').ToLowerInvariant();
 
         public static void EnsureInstrumentFolders() {
             foreach (var dir in new[] {
@@ -134,6 +245,12 @@ namespace OpenUtau.Core.Instruments {
             if (string.IsNullOrWhiteSpace(instrument.Id) || byId.ContainsKey(instrument.Id)) {
                 return;
             }
+            // The same file can be reachable through overlapping roots (or through
+            // an app copy and a system folder); list each physical path once.
+            if (!string.IsNullOrWhiteSpace(instrument.Path)
+                && instruments.Any(i => string.Equals(i.Path, instrument.Path, StringComparison.OrdinalIgnoreCase))) {
+                return;
+            }
             byId[instrument.Id] = instrument;
             instruments.Add(instrument);
         }
@@ -147,6 +264,7 @@ namespace OpenUtau.Core.Instruments {
                 try {
                     foreach (var path in Directory.EnumerateFileSystemEntries(dir, "*.vst3", SearchOption.TopDirectoryOnly)) {
                         string fullPath = System.IO.Path.GetFullPath(path);
+                        bool system = IsSystemPath(fullPath);
                         string relative;
                         try {
                             relative = System.IO.Path.GetRelativePath(root, fullPath).Replace('\\', '/').ToLowerInvariant();
@@ -161,17 +279,22 @@ namespace OpenUtau.Core.Instruments {
                         if (!string.IsNullOrEmpty(info.Error)) {
                             category = "VST3 plug-in";
                             statusDetail = "unavailable";
-                            description = $"VST3 bundle in the Instruments folder could not be prepared: {info.Error}";
+                            description = system
+                                ? $"VST3 bundle auto-detected on this PC could not be prepared: {info.Error}"
+                                : $"VST3 bundle in the Instruments folder could not be prepared: {info.Error}";
                         } else if (info.HasModuleInfo && !info.IsInstrument) {
                             category = "VST3 Effect";
                             statusDetail = "not an instrument";
                             description = "This VST3 plug-in is an audio effect, not an instrument; instrument tracks can only host VST3 instruments.";
                         } else {
                             category = "VST3 Instrument";
-                            description = "VST3 instrument installed in the OpenDaw Instruments folder and hosted in-process by OpenDaw. Notes, velocity and initial tuning are sent to the plug-in.";
+                            description = system
+                                ? "VST3 instrument auto-detected on this PC (standard system VST3 folder) and hosted in-process. It stays in its original folder and is not copied into OpenDaw's Instruments folder. Notes, velocity, initial tuning and native parameters are sent to the plug-in."
+                                : "VST3 instrument installed in the OpenDaw Instruments folder and hosted in-process by OpenDaw. Notes, velocity, initial tuning and native parameters are sent to the plug-in.";
                         }
                         Add(new UInstrument {
-                            Id = "vst3:" + relative,
+                            Id = system ? "vst3sys:" + SystemKey(fullPath) : "vst3:" + relative,
+                            IsSystemDetected = system,
                             Name = string.IsNullOrWhiteSpace(info.Name) ? System.IO.Path.GetFileNameWithoutExtension(fullPath) : info.Name,
                             Category = category,
                             SourceType = InstrumentSourceType.VST3,
@@ -197,25 +320,34 @@ namespace OpenUtau.Core.Instruments {
                 }
                 try {
                     foreach (var path in Directory.EnumerateFiles(dir, "*.dll", SearchOption.TopDirectoryOnly)) {
+                        string fullPath = System.IO.Path.GetFullPath(path);
+                        bool system = IsSystemPath(fullPath);
                         var info = Vst2BundleInspector.Inspect(path);
                         if (!info.IsOk && string.IsNullOrWhiteSpace(info.Name)) {
                             continue;
                         }
                         bool playable = info.IsOk && info.IsInstrument;
                         Add(new UInstrument {
-                            Id = "vst2:" + System.IO.Path.GetRelativePath(PathManager.Inst.InstrumentsPath, path).Replace('\\', '/').ToLowerInvariant(),
+                            Id = system
+                                ? "vst2sys:" + SystemKey(fullPath)
+                                : "vst2:" + System.IO.Path.GetRelativePath(PathManager.Inst.InstrumentsPath, path).Replace('\\', '/').ToLowerInvariant(),
+                            IsSystemDetected = system,
                             Name = string.IsNullOrWhiteSpace(info.Name) ? System.IO.Path.GetFileNameWithoutExtension(path) : info.Name,
                             Category = info.IsInstrument ? "VST2 Instrument" : "VST2 plug-in",
                             SourceType = InstrumentSourceType.VST,
                             IsPlayable = playable,
                             StatusDetail = !info.IsOk ? "unavailable" : (!info.IsInstrument ? "not an instrument" : string.Empty),
                             Description = playable
-                                ? "VST2 instrument installed in the OpenDaw Instruments/VST folder and hosted in-process. Notes and velocity are sent as MIDI events; DYN shapes the stereo output."
+                                ? (system
+                                    ? "VST2 instrument auto-detected on this PC (standard system VST folder) and hosted in-process. It stays in its original folder and is not copied into OpenDaw's Instruments folder. Notes, velocity and native parameters are sent; DYN shapes the stereo output."
+                                    : "VST2 instrument installed in the OpenDaw Instruments/VST folder and hosted in-process. Notes, velocity and native parameters are sent; DYN shapes the stereo output.")
                                 : (!info.IsOk
-                                    ? $"VST2 module in Instruments/VST could not be prepared: {info.Error}"
+                                    ? (system
+                                        ? $"VST2 module auto-detected on this PC could not be prepared: {info.Error}"
+                                        : $"VST2 module in Instruments/VST could not be prepared: {info.Error}")
                                     : "This VST2 plug-in is an audio effect, not an instrument; instrument tracks can only host VST2 instruments. A 64-bit VST2 DLL is required."),
                             Author = string.IsNullOrWhiteSpace(info.Vendor) ? "Third-party" : info.Vendor,
-                            Path = path,
+                            Path = fullPath,
                         });
                     }
                 } catch (Exception e) {
@@ -227,31 +359,42 @@ namespace OpenUtau.Core.Instruments {
         }
 
         private void ScanSoundFonts() {
-            var dirs = new[] {
-                PathManager.Inst.InstrumentsSoundFontsPath,
-                PathManager.Inst.InstrumentsPath,
-            };
+            var dirs = new List<string>();
+            AddRoot(dirs, PathManager.Inst.InstrumentsSoundFontsPath);
+            AddRoot(dirs, PathManager.Inst.InstrumentsPath);
+            foreach (var root in SystemRoots(StandardSoundFontRoots())) {
+                AddRoot(dirs, root);
+            }
             foreach (var dir in dirs) {
                 if (!Directory.Exists(dir)) {
                     continue;
                 }
                 try {
                     foreach (var path in Directory.EnumerateFiles(dir, "*.sf2", SearchOption.TopDirectoryOnly)) {
+                        string fullPath = System.IO.Path.GetFullPath(path);
+                        bool system = IsSystemPath(fullPath);
                         var name = System.IO.Path.GetFileNameWithoutExtension(path);
                         var info = SoundFontBundleInspector.Inspect(path);
                         bool playable = info.IsOk;
                         Add(new UInstrument {
-                            Id = "sf2:" + System.IO.Path.GetRelativePath(PathManager.Inst.InstrumentsPath, path).Replace('\\', '/').ToLowerInvariant(),
+                            Id = system
+                                ? "sf2sys:" + SystemKey(fullPath)
+                                : "sf2:" + System.IO.Path.GetRelativePath(PathManager.Inst.InstrumentsPath, path).Replace('\\', '/').ToLowerInvariant(),
+                            IsSystemDetected = system,
                             Name = name,
                             Category = "SoundFont",
                             SourceType = InstrumentSourceType.SoundFont,
                             IsPlayable = playable,
                             StatusDetail = playable ? string.Empty : "unavailable",
                             Description = playable
-                                ? $"SoundFont bank ({info.PresetCount} presets) installed in the OpenDaw Instruments folder and synthesized in-process. Uses bank 0 / program 0; notes, velocity and the DYN curve are applied."
-                                : $"SoundFont bank in Instruments/SoundFonts could not be prepared: {info.Error}",
+                                ? (system
+                                    ? $"SoundFont bank ({info.PresetCount} presets) auto-detected on this PC and synthesized in-process. It stays in its original folder and is not copied into OpenDaw. Uses bank 0 / program 0; notes, velocity and the DYN curve are applied."
+                                    : $"SoundFont bank ({info.PresetCount} presets) installed in the OpenDaw Instruments folder and synthesized in-process. Uses bank 0 / program 0; notes, velocity and the DYN curve are applied.")
+                                : (system
+                                    ? $"SoundFont bank auto-detected on this PC could not be prepared: {info.Error}"
+                                    : $"SoundFont bank in Instruments/SoundFonts could not be prepared: {info.Error}"),
                             Author = string.IsNullOrWhiteSpace(info.Author) ? "SoundFont" : info.Author,
-                            Path = path,
+                            Path = fullPath,
                         });
                     }
                 } catch (Exception e) {
