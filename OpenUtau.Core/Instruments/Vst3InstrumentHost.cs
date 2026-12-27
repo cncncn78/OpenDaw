@@ -489,16 +489,31 @@ namespace OpenUtau.Core.Instruments {
             return list;
         }
 
-        /// <summary>Applies stored normalized parameter values before processing.</summary>
-        public void SetParameters(IReadOnlyDictionary<string, double>? values) {
-            if (values == null || values.Count == 0) {
+        /// <summary>
+        /// Applies stored normalized parameter values before processing. For Ample
+        /// Sound plug-ins, Auto Legato defaults to off unless a value is stored;
+        /// the plug-in's 0.5 default otherwise drops notes in stacked chords.
+        /// </summary>
+        public void SetParameters(IReadOnlyDictionary<string, double>? values, UInstrument? instrument = null) {
+            if (values != null) {
+                foreach (var kv in values) {
+                    if (!uint.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out uint id)) {
+                        continue;
+                    }
+                    plugin.SetParameterNormalized(id, Math.Clamp(kv.Value, 0.0, 1.0));
+                }
+            }
+            if (instrument == null || !InstrumentParameterService.IsAmpleSound(instrument)) {
                 return;
             }
-            foreach (var kv in values) {
-                if (!uint.TryParse(kv.Key, NumberStyles.None, CultureInfo.InvariantCulture, out uint id)) {
-                    continue;
+            try {
+                var legato = GetParameters().FirstOrDefault(p =>
+                    string.Equals(p.Name, InstrumentParameterService.AutoLegatoParameterName, StringComparison.OrdinalIgnoreCase));
+                if (legato != null && (values == null || !values.ContainsKey(legato.Id))) {
+                    plugin.SetParameterNormalized(legato.NumericId, 0.0);
                 }
-                plugin.SetParameterNormalized(id, Math.Clamp(kv.Value, 0.0, 1.0));
+            } catch (Exception e) {
+                Log.Warning(e, "Could not apply Ample Sound Auto Legato compatibility default for {Name}", Name);
             }
         }
 
@@ -595,7 +610,7 @@ namespace OpenUtau.Core.Instruments {
                     return false;
                 }
                 try {
-                    host.SetParameters(track.InstrumentParams);
+                    host.SetParameters(track.InstrumentParams, instrument);
                     if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs, track.InstrumentAutomation)) {
                         return false;
                     }

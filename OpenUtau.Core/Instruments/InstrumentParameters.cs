@@ -37,10 +37,79 @@ namespace OpenUtau.Core.Instruments {
     /// continuous parameters.
     /// </summary>
     public static class InstrumentParameterService {
+        public const string AutoLegatoParameterName = "Auto Legato";
         private static readonly ConcurrentDictionary<string, InstrumentParameterSnapshot> cache =
             new ConcurrentDictionary<string, InstrumentParameterSnapshot>(StringComparer.Ordinal);
 
         public static void ClearCache() => cache.Clear();
+
+        /// <summary>
+        /// Ample Sound guitar plug-ins (AGML / Ample Guitar / Ample Bass, VST2 and
+        /// VST3) default their "Auto Legato" parameter to 0.5. With stacked chord
+        /// notes that default can swallow all but one note of the chord, which is
+        /// what users hear as "only one note renders". OpenDaw therefore treats
+        /// Auto Legato as off (0) by default for these plug-ins; an explicitly
+        /// stored value in InstrumentParams still wins.
+        /// </summary>
+        public static bool IsAmpleSound(UInstrument? instrument) {
+            if (instrument == null) {
+                return false;
+            }
+            if (!string.IsNullOrEmpty(instrument.Author)
+                && instrument.Author.IndexOf("Ample Sound", StringComparison.OrdinalIgnoreCase) >= 0) {
+                return true;
+            }
+            string name = instrument.Name ?? string.Empty;
+            return name.Equals("AGML", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Ample Guitar", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Ample Bass", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Ample Metal", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>True when the parameter is the Ample Sound Auto Legato switch.</summary>
+        public static bool IsAutoLegato(UInstrument? instrument, InstrumentParameterInfo parameter) {
+            return IsAmpleSound(instrument)
+                && parameter != null
+                && string.Equals(parameter.Name, AutoLegatoParameterName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// Applies safe compatibility defaults to a parameter snapshot: for Ample
+        /// Sound, Auto Legato's reported default becomes 0 (off) and the status
+        /// explains how to re-enable it. Pure/testable so it does not need a
+        /// plug-in loaded.
+        /// </summary>
+        public static InstrumentParameterSnapshot ApplyCompatibilityDefaults(UInstrument instrument, InstrumentParameterSnapshot snapshot) {
+            if (snapshot == null || !IsAmpleSound(instrument) || snapshot.Parameters == null) {
+                return snapshot!;
+            }
+            bool changed = false;
+            var parameters = new List<InstrumentParameterInfo>(snapshot.Parameters.Count);
+            foreach (var p in snapshot.Parameters) {
+                if (IsAutoLegato(instrument, p) && Math.Abs(p.DefaultValue) > 1e-9) {
+                    changed = true;
+                    parameters.Add(new InstrumentParameterInfo {
+                        Id = p.Id,
+                        NumericId = p.NumericId,
+                        Name = p.Name,
+                        Units = p.Units,
+                        DefaultValue = 0.0,
+                        StepCount = p.StepCount,
+                        IsAutomatable = p.IsAutomatable,
+                    });
+                } else {
+                    parameters.Add(p);
+                }
+            }
+            if (!changed) {
+                return snapshot;
+            }
+            return new InstrumentParameterSnapshot {
+                Parameters = parameters,
+                SupportsNativeParameters = snapshot.SupportsNativeParameters,
+                Status = snapshot.Status + " Compatibility: Ample Sound Auto Legato defaults to OFF in OpenDaw because its 0.5 default drops notes in stacked chords; set Auto Legato explicitly to re-enable the plug-in's legato behaviour.",
+            };
+        }
 
         public static InstrumentParameterSnapshot Describe(UInstrument instrument) {
             if (instrument == null || !instrument.IsPlayable) {
@@ -65,9 +134,10 @@ namespace OpenUtau.Core.Instruments {
                     break;
             }
             string key = CacheKey(instrument);
-            return cache.GetOrAdd(key, _ => instrument.SourceType == InstrumentSourceType.VST3
-                ? Vst3InstrumentRenderer.DescribeParameters(instrument)
-                : Vst2InstrumentRenderer.DescribeParameters(instrument));
+            return cache.GetOrAdd(key, _ => ApplyCompatibilityDefaults(instrument,
+                instrument.SourceType == InstrumentSourceType.VST3
+                    ? Vst3InstrumentRenderer.DescribeParameters(instrument)
+                    : Vst2InstrumentRenderer.DescribeParameters(instrument)));
         }
 
         private static string CacheKey(UInstrument instrument) {
