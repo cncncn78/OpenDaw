@@ -3,6 +3,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:vm="using:OpenUtau.App.ViewModels"
+        xmlns:inst="using:OpenUtau.Core.Instruments"
         x:DataType="vm:InstrumentSettingsViewModel"
         mc:Ignorable="d"
         x:Class="OpenUtau.App.Views.InstrumentSettingsDialog"
@@ -74,6 +75,17 @@
 
           <TextBlock Text="{DynamicResource dialogs.trackproperties.instrument}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0"/>
           <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Instruments}" SelectedItem="{Binding Instrument, Mode=TwoWay}"/>
+          <StackPanel IsVisible="{Binding IsSoundFont}" Spacing="3" Margin="0,4,0,0">
+            <TextBlock Text="SoundFont preset (bank:patch)" FontSize="11" Opacity="0.78"/>
+            <ComboBox HorizontalAlignment="Stretch" IsEnabled="{Binding HasPresets}"
+                      ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset, Mode=TwoWay}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="inst:SoundFontPresetInfo">
+                  <TextBlock Text="{Binding Label}"/>
+                </DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </StackPanel>
 
           <!-- Native instrument parameters (VST3 / VST2): enumerated from the plug-in,
                stored with the project and applied before rendering. -->

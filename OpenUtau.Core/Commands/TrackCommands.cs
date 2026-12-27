@@ -176,18 +176,24 @@ namespace OpenUtau.Core {
         readonly Dictionary<string, double> newParams;
         readonly Dictionary<string, List<UAutomationPoint>> oldAutomation;
         readonly Dictionary<string, List<UAutomationPoint>> newAutomation;
+        readonly string oldPreset;
+        readonly string newPreset;
         /// <summary>
-        /// Switches the instrument source. Native parameter values and automation
-        /// envelopes belong to the previous instrument, so they are cleared (or
-        /// replaced with newParams/newAutomation when supplied) and restored on undo.
+        /// Switches the instrument source. Native parameter values, automation
+        /// envelopes and the SoundFont preset belong to the previous instrument, so
+        /// they are cleared (or replaced with newParams/newAutomation/newPreset when
+        /// supplied) and restored on undo.
         /// </summary>
         public TrackChangeInstrumentCommand(UProject project, UTrack track, string newInstrumentId,
                 IReadOnlyDictionary<string, double>? newParams = null,
-                IReadOnlyDictionary<string, List<UAutomationPoint>>? newAutomation = null) {
+                IReadOnlyDictionary<string, List<UAutomationPoint>>? newAutomation = null,
+                string? newPreset = null) {
             this.project = project;
             this.track = track;
             this.newInstrumentId = newInstrumentId ?? string.Empty;
             this.oldInstrumentId = track.InstrumentId ?? string.Empty;
+            this.oldPreset = track.InstrumentPreset ?? string.Empty;
+            this.newPreset = newPreset ?? string.Empty;
             this.oldParams = track.InstrumentParams == null
                 ? new Dictionary<string, double>()
                 : new Dictionary<string, double>(track.InstrumentParams);
@@ -202,12 +208,29 @@ namespace OpenUtau.Core {
             track.InstrumentId = newInstrumentId;
             track.InstrumentParams = new Dictionary<string, double>(newParams);
             track.InstrumentAutomation = InstrumentAutomation.Clone(newAutomation);
+            track.InstrumentPreset = newPreset;
         }
         public override void Unexecute() {
             track.InstrumentId = oldInstrumentId;
             track.InstrumentParams = new Dictionary<string, double>(oldParams);
             track.InstrumentAutomation = InstrumentAutomation.Clone(oldAutomation);
+            track.InstrumentPreset = oldPreset;
         }
+    }
+
+    /// <summary>Changes the selected SoundFont preset ("bank:patch") of a track.</summary>
+    public class TrackChangeInstrumentPresetCommand : TrackCommand {
+        readonly string newPreset;
+        readonly string oldPreset;
+        public TrackChangeInstrumentPresetCommand(UProject project, UTrack track, string newPreset) {
+            this.project = project;
+            this.track = track;
+            this.newPreset = newPreset ?? string.Empty;
+            this.oldPreset = track.InstrumentPreset ?? string.Empty;
+        }
+        public override string ToString() => "Change SoundFont preset";
+        public override void Execute() => track.InstrumentPreset = newPreset;
+        public override void Unexecute() => track.InstrumentPreset = oldPreset;
     }
 
     /// <summary>Changes the stored native parameter values of an instrument track.</summary>

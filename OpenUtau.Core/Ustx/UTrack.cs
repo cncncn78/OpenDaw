@@ -110,6 +110,8 @@ namespace OpenUtau.Core.Ustx {
         public string InstrumentId { get; set; } = string.Empty;
         /// <summary>UTAU-style flag string for an instrument track, e.g. "g-20 B35 H40 A120".</summary>
         public string InstrumentFlags { get; set; } = string.Empty;
+        /// <summary>Selected SoundFont preset for an SF2 instrument: "bank:patch" (bank 128 = GM drums). Empty = 0:0.</summary>
+        public string InstrumentPreset { get; set; } = string.Empty;
         /// <summary>
         /// Native instrument parameter values (normalized 0..1) keyed by parameter
         /// id (VST3/VST2 numeric id as text). Only non-default values are stored.
@@ -342,6 +344,7 @@ namespace OpenUtau.Core.Ustx {
             }
             InstrumentId ??= string.Empty;
             InstrumentFlags ??= string.Empty;
+            InstrumentPreset ??= string.Empty;
             InstrumentParams ??= new Dictionary<string, double>();
             InstrumentAutomation ??= new Dictionary<string, List<UAutomationPoint>>();
             InstrumentAutomation = InstrumentAutomation

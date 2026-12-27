@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出，以及音块 pitch 与 PITD 曲线两种音高编辑。
 
-**版本**：OpenDaw 1.6.4（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.6.5（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.6.4)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.6.5)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -46,6 +46,7 @@
   - **VST2**：按 VST2 category/subcategory 元数据（Instrument/Synth/Sampler/Piano/Organ/Drum/Guitar/Bass 等）判断，效果器类别直接过滤。
   - 内置合成器和 SoundFont 不受影响；选择器不再出现 `VST3 Effect` / `not an instrument` 条目；无法读取的 VST 模块进入 `ScanErrors` 并记日志，不再作为损坏的“乐器”显示。
   - 本机实测：系统自动识别从 10 项降到 **4 项**：`AGML`、`VOCALOID VSTi`、`XStudio Bridge`、`Ample Guitar M Lite`；`Auburn Sounds Graillon 3`（Fx）、`Vocoflex`、`VOCALOIDBridge`（OnlyARA）、SynthV 系列（加载失败/超时）均被过滤；扫描约 3.1 秒。`XStudio Bridge` 保留是因为其 VST3 工厂类报告 `VstInstrument`（桥接乐器，不是效果器）。
+- **SoundFont 预设选择（1.6.5，摘取 PR #1 能力）**：SoundFont 乐器现在可在 Instrument 属性对话框的 **SoundFont preset (bank:patch)** 下拉框选择预设（bank 0–127 旋律、bank 128 GM 打击乐；MeltySynth 通过 MIDI Bank Select/Program Change 选择）。预设元数据与预设列表按 文件+时间戳 缓存，不再重复解析大 SF2；`instrument_preset` 存入轨道 `.odp`，只保存非默认值也可（空 = 0:0）；预设计入乐器渲染缓存 hash；切换乐器会清空旧预设、撤销可恢复；预设修改可撤销（`TrackChangeInstrumentPresetCommand`）；渲染时按预设的 bank/program 选择通道音色（打击乐走 GM 通道 10）。
 - **乐器轨隐藏并禁止** 人声用的批量工具：`自动连奏`、`修复重叠音符`、`将手绘音高转换为锚点音高`（Bake Pitch）；这三项在人声轨保留。
 - **乐器轨不再自动避让/缩短已有音符**（1.4.2）：在已有音符上画新音符不会缩短旧音符；拖动边缘进入相邻音符也不会自动裁剪/移动邻居。乐器轨可自由叠和弦与重叠音符；人声轨保留原来的单声部自动避让行为。
 - 边界：无插件内嵌编辑器、预设浏览器；参数自动化仅支持 VST3/VST2 原生参数（1.6.1，块级 ~6 ms，非采样级；内置合成器/SF2 无原生参数自动化）；VST2 仅 64 位且 shell 模块只列第一个；SF2 固定 bank 0 / program 0（打击乐 SF2 播放默认鼓组，暂无鼓组切换）；VST 音源不响应 PITD / 音块 pitch points / 颤音 / flags；进程内托管，仅安装可信插件。
@@ -82,7 +83,7 @@
 
 ## 使用
 
-1. 解压 `OpenDaw-1.6.4-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.6.5-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
@@ -119,7 +120,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.6.4-win-x64.zip`、`OpenDaw-1.6.4-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.6.5-win-x64.zip`、`OpenDaw-1.6.5-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---

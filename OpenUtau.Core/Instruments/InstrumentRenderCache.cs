@@ -76,6 +76,8 @@ namespace OpenUtau.Core.Instruments {
             sb.Append("id:").Append(track.InstrumentId ?? string.Empty).Append('\n');
             sb.Append("type:").Append((int)track.TrackType).Append('\n');
             sb.Append("flags:").Append(track.InstrumentFlags ?? string.Empty).Append('\n');
+            // SoundFont preset selection changes the rendered samples.
+            sb.Append("preset:").Append(track.InstrumentPreset ?? string.Empty).Append('\n');
             // Native instrument parameter values change the PCM, so include them.
             sb.Append("params:");
             if (track.InstrumentParams != null) {

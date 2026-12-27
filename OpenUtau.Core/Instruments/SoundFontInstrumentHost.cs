@@ -17,25 +17,98 @@ namespace OpenUtau.Core.Instruments {
         public bool IsOk => string.IsNullOrEmpty(Error);
     }
 
+    /// <summary>One selectable instrument preset inside a SoundFont bank.</summary>
+    public sealed class SoundFontPresetInfo {
+        public int Bank { get; init; }
+        public int Patch { get; init; }
+        public string Name { get; init; } = string.Empty;
+        /// <summary>Stable id stored on the track: "bank:patch".</summary>
+        public string Id => $"{Bank}:{Patch}";
+        public string Label => $"{(Bank == 128 ? "Drum " : "")}{Patch:000} · {Name}  (bank {Bank})";
+    }
+
     public static class SoundFontBundleInspector {
-        public static SoundFontBundleInfo Inspect(string path) {
+        // Parsing a large SF2 takes time and RAM; cache metadata + preset lists by
+        // path and last-write timestamp so track headers and dialogs never re-parse
+        // the bank on the UI thread.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime Stamp, SoundFontBundleInfo Info, IReadOnlyList<SoundFontPresetInfo> Presets)> cache =
+            new System.Collections.Concurrent.ConcurrentDictionary<string, (DateTime, SoundFontBundleInfo, IReadOnlyList<SoundFontPresetInfo>)>(StringComparer.OrdinalIgnoreCase);
+
+        private static DateTime StampOf(string path) {
+            try {
+                return File.GetLastWriteTimeUtc(path);
+            } catch (Exception) {
+                return DateTime.MinValue;
+            }
+        }
+
+        public static SoundFontBundleInfo Inspect(string path) => Load(path).Info;
+
+        private static (DateTime Stamp, SoundFontBundleInfo Info, IReadOnlyList<SoundFontPresetInfo> Presets) Load(string path) {
+            var stamp = StampOf(path);
+            if (cache.TryGetValue(path, out var cached) && cached.Stamp == stamp) {
+                return cached;
+            }
+            SoundFontBundleInfo info;
+            IReadOnlyList<SoundFontPresetInfo> presets;
             try {
                 if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) {
-                    return new SoundFontBundleInfo { Error = "SoundFont file not found." };
+                    info = new SoundFontBundleInfo { Error = "SoundFont file not found." };
+                    presets = Array.Empty<SoundFontPresetInfo>();
+                } else {
+                    var soundFont = new SoundFont(path);
+                    info = new SoundFontBundleInfo {
+                        Name = Path.GetFileNameWithoutExtension(path),
+                        BankName = soundFont.Info.BankName ?? string.Empty,
+                        Author = string.IsNullOrWhiteSpace(soundFont.Info.Author) ? "SoundFont" : soundFont.Info.Author,
+                        PresetCount = soundFont.Presets.Count,
+                    };
+                    presets = soundFont.Presets
+                        .Where(p => p.Regions.Count > 0)
+                        .Select(p => new SoundFontPresetInfo {
+                            Bank = p.BankNumber,
+                            Patch = p.PatchNumber,
+                            Name = string.IsNullOrWhiteSpace(p.Name) ? $"Preset {p.PatchNumber}" : p.Name,
+                        })
+                        .OrderBy(p => p.Bank)
+                        .ThenBy(p => p.Patch)
+                        .ToList();
                 }
-                var soundFont = new SoundFont(path);
-                return new SoundFontBundleInfo {
-                    Name = Path.GetFileNameWithoutExtension(path),
-                    BankName = soundFont.Info.BankName ?? string.Empty,
-                    Author = string.IsNullOrWhiteSpace(soundFont.Info.Author) ? "SoundFont" : soundFont.Info.Author,
-                    PresetCount = soundFont.Presets.Count,
-                };
             } catch (Exception e) {
-                return new SoundFontBundleInfo {
+                info = new SoundFontBundleInfo {
                     Name = Path.GetFileNameWithoutExtension(path),
                     Error = e.Message,
                 };
+                presets = Array.Empty<SoundFontPresetInfo>();
             }
+            var entry = (stamp, info, presets);
+            cache[path] = entry;
+            return entry;
+        }
+
+        public static IReadOnlyList<SoundFontPresetInfo> ListPresets(string path) => Load(path).Presets;
+
+        public static void InvalidateCache(string? path = null) {
+            if (path == null) {
+                cache.Clear();
+            } else {
+                cache.TryRemove(path, out _);
+            }
+        }
+
+        /// <summary>Parses "bank:patch"; empty or invalid falls back to bank 0 / patch 0.</summary>
+        public static (int Bank, int Patch) ParsePreset(string? preset) {
+            if (string.IsNullOrWhiteSpace(preset)) {
+                return (0, 0);
+            }
+            var parts = preset.Split(':', 2);
+            if (parts.Length == 2 &&
+                int.TryParse(parts[0], out int bank) &&
+                int.TryParse(parts[1], out int patch) &&
+                bank >= 0 && bank <= 128 && patch >= 0 && patch <= 127) {
+                return (bank, patch);
+            }
+            return (0, 0);
         }
     }
 
@@ -113,9 +186,12 @@ namespace OpenUtau.Core.Instruments {
                     var synth = new Synthesizer(soundFont, settings);
                     synth.MasterVolume = 0.8f;
 
-                    // Each note gets its own MIDI channel (skipping the GM drum
-                    // channel 10) so overlapping notes of the same pitch release
-                    // independently. All channels start on bank 0 / program 0.
+                    // Preset selection: "bank:patch" (bank 128 = GM percussion on
+                    // channel 10). Each melodic note gets its own MIDI channel so
+                    // overlapping notes of the same pitch release independently.
+                    var (presetBank, presetPatch) = SoundFontBundleInspector.ParsePreset(track.InstrumentPreset);
+                    bool percussion = presetBank >= 128;
+                    int presetBankValue = percussion ? presetBank - 128 : presetBank;
                     var events = new List<(int sample, int order, int channel, int pitch, int velocity, bool on)>();
                     int noteIndex = 0;
                     foreach (var note in notes) {
@@ -123,15 +199,32 @@ namespace OpenUtau.Core.Instruments {
                         double noteEndMs = axis.TickPosToMsPos(part.position + note.End);
                         int onSample = Math.Max(0, (int)Math.Round((noteStartMs - alignedStartMs) * InstrumentRenderer.SampleRate / 1000.0));
                         int offSample = Math.Max(onSample + 1, (int)Math.Round((noteEndMs - alignedStartMs) * InstrumentRenderer.SampleRate / 1000.0));
-                        int channel = noteIndex % 15;
-                        if (channel >= 9) {
-                            channel++;
+                        int channel;
+                        if (percussion) {
+                            // GM percussion channel; MeltySynth adds 128 to its bank automatically.
+                            channel = 9;
+                        } else {
+                            channel = noteIndex % 15;
+                            if (channel >= 9) {
+                                channel++;
+                            }
                         }
                         ++noteIndex;
                         int pitch = Math.Clamp(note.tone, 0, 127);
                         int vel = Math.Clamp((int)Math.Round(NoteExpression(note, "vel") ?? 100f), 1, 127);
                         events.Add((onSample, 1, channel, pitch, vel, true));
                         events.Add((offSample, 0, channel, pitch, 0, false));
+                    }
+                    // Select the requested preset on every channel used by this part.
+                    for (int ch = 0; ch < 16; ++ch) {
+                        if (percussion && ch != 9) {
+                            continue;
+                        }
+                        if (!percussion && ch == 9) {
+                            continue;
+                        }
+                        synth.ProcessMidiMessage(ch, 0xB0, 0, presetBankValue);
+                        synth.ProcessMidiMessage(ch, 0xC0, presetPatch, 0);
                     }
                     events.Sort((a, b) => {
                         int c = a.sample.CompareTo(b.sample);

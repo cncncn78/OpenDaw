@@ -34,6 +34,12 @@ namespace OpenUtau.App.ViewModels {
         public bool HasParameters => Parameters.Count > 0;
         [Reactive] public partial string ParameterStatus { get; set; } = string.Empty;
 
+        /// <summary>SoundFont presets (bank:patch) for the selected SF2 instrument.</summary>
+        public ObservableCollection<SoundFontPresetInfo> Presets { get; } = new ObservableCollection<SoundFontPresetInfo>();
+        public bool IsSoundFont => Instrument?.SourceType == InstrumentSourceType.SoundFont;
+        public bool HasPresets => Presets.Count > 0;
+        [Reactive] public partial SoundFontPresetInfo? SelectedPreset { get; set; }
+
         public string InstrumentName => Instrument.Name;
         public string InstrumentBadge => Instrument.SourceTypeLabel;
         public string InstrumentSource => Instrument.SourceTypeDisplay;
@@ -126,6 +132,7 @@ namespace OpenUtau.App.ViewModels {
                 Instruments.Insert(0, current);
             }
             originalInstrumentId = track.InstrumentId ?? string.Empty;
+            originalPreset = track.InstrumentPreset ?? string.Empty;
             storedInstrumentParams = track.InstrumentParams == null
                 ? new Dictionary<string, double>()
                 : new Dictionary<string, double>(track.InstrumentParams);
@@ -134,8 +141,10 @@ namespace OpenUtau.App.ViewModels {
                 if (instrument != null) {
                     RaiseInstrumentProperties();
                     if (!initializing) {
-                        // A different instrument brings different native parameters.
+                        // A different instrument brings different native parameters
+                        // and a different SoundFont preset list.
                         LoadInstrumentParameters();
+                        LoadPresets();
                     }
                 }
             });
@@ -164,6 +173,26 @@ namespace OpenUtau.App.ViewModels {
             this.WhenAnyValue(x => x.P).Subscribe(_ => OnSliderChanged());
             initializing = false;
             LoadInstrumentParameters();
+            LoadPresets();
+        }
+
+        private readonly string originalPreset;
+
+        private void LoadPresets() {
+            Presets.Clear();
+            SelectedPreset = null;
+            if (Instrument != null && Instrument.SourceType == InstrumentSourceType.SoundFont) {
+                foreach (var preset in SoundFontBundleInspector.ListPresets(Instrument.Path)) {
+                    Presets.Add(preset);
+                }
+                bool useStored = string.Equals(Instrument.Id, originalInstrumentId, StringComparison.Ordinal);
+                if (useStored && !string.IsNullOrEmpty(originalPreset)) {
+                    SelectedPreset = Presets.FirstOrDefault(p => string.Equals(p.Id, originalPreset, StringComparison.Ordinal));
+                }
+                SelectedPreset ??= Presets.FirstOrDefault();
+            }
+            this.RaisePropertyChanged(nameof(IsSoundFont));
+            this.RaisePropertyChanged(nameof(HasPresets));
         }
 
         private readonly string originalInstrumentId;
@@ -229,6 +258,8 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(IsExternal));
             this.RaisePropertyChanged(nameof(InstrumentStatus));
             this.RaisePropertyChanged(nameof(IsPlayable));
+            this.RaisePropertyChanged(nameof(IsSoundFont));
+            this.RaisePropertyChanged(nameof(HasPresets));
             this.RaisePropertyChanged(nameof(DefaultFlagsHint));
             this.RaisePropertyChanged(nameof(CurvesHint));
             this.RaisePropertyChanged(nameof(CurvesList));
@@ -325,8 +356,12 @@ namespace OpenUtau.App.ViewModels {
                 parametersChanged = instrumentChanged;
             }
 
+            string newPreset = IsSoundFont && SelectedPreset != null ? SelectedPreset.Id : string.Empty;
+            string oldPreset = Track.InstrumentPreset ?? string.Empty;
+            bool presetChanged = instrumentChanged || (IsSoundFont && !string.Equals(newPreset, oldPreset, StringComparison.Ordinal));
+
             if (!typeChanged && !flagsChanged && !nameChanged && !colorChanged && !volumeChanged && !panChanged
-                && !instrumentChanged && !parametersChanged) {
+                && !instrumentChanged && !parametersChanged && !presetChanged) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.setting");
@@ -341,9 +376,14 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new ChangeTrackColorCommand(project, Track, SelectedColor!.Name));
                 }
                 if (instrumentChanged) {
-                    DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentCommand(project, Track, Instrument!.Id, newParams));
-                } else if (parametersChanged) {
-                    DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentParamsCommand(project, Track, newParams));
+                    DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentCommand(project, Track, Instrument!.Id, newParams, null, newPreset));
+                } else {
+                    if (parametersChanged) {
+                        DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentParamsCommand(project, Track, newParams));
+                    }
+                    if (presetChanged) {
+                        DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentPresetCommand(project, Track, newPreset));
+                    }
                 }
                 if (flagsChanged) {
                     DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentFlagsCommand(project, Track, flags));
@@ -363,7 +403,7 @@ namespace OpenUtau.App.ViewModels {
             if (typeChanged) {
                 MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
             }
-            if (typeChanged || instrumentChanged || flagsChanged || parametersChanged || nameChanged || colorChanged) {
+            if (typeChanged || instrumentChanged || flagsChanged || parametersChanged || presetChanged || nameChanged || colorChanged) {
                 DocManager.Inst.ExecuteCmd(new PreRenderNotification());
             }
         }
