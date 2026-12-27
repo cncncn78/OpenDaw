@@ -264,7 +264,8 @@ namespace OpenUtau.App.ViewModels {
             } finally {
                 DocManager.Inst.ExecuteCmd(new LoadingNotification(typeof(MainWindow), false, "project"));
             }
-            DocManager.Inst.Recovered = false;
+            // Recovered is set by Formats: true for autosave/backup recovery,
+            // false for a normal project load.
         }
 
         public void OpenRecent(string file) {

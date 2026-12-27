@@ -285,13 +285,14 @@ namespace OpenUtau.Core {
             Util.ThreadGuard.AssertUi();
             if (cmd is UNotification) {
                 if (cmd is SaveProjectNotification saveProjectNotif) {
-                    if (undoQueue.Count > 0) {
+                    string targetPath = string.IsNullOrEmpty(saveProjectNotif.Path)
+                        ? Project.FilePath
+                        : saveProjectNotif.Path;
+                    // Only advance the saved point when the write actually succeeded;
+                    // a failed save must keep the document dirty and recoverable.
+                    bool saved = !string.IsNullOrEmpty(targetPath) && Format.Ustx.Save(targetPath, Project);
+                    if (saved && undoQueue.Count > 0) {
                         savedPoint = undoQueue.Last();
-                    }
-                    if (string.IsNullOrEmpty(saveProjectNotif.Path)) {
-                        Format.Ustx.Save(Project.FilePath, Project);
-                    } else {
-                        Format.Ustx.Save(saveProjectNotif.Path, Project);
                     }
                 } else if (cmd is LoadProjectNotification notification) {
                     undoQueue.Clear();

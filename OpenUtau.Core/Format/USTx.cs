@@ -127,20 +127,30 @@ namespace OpenUtau.Core.Format {
             return project;
         }
 
-        public static void Save(string filePath, UProject project) {
+        /// <summary>
+        /// Saves the project. Returns false when the write failed (the error has
+        /// already been reported). Project.FilePath is only updated after a
+        /// successful write, so a failed Save As does not leave the document
+        /// pointing at a file that was never written.
+        /// </summary>
+        public static bool Save(string filePath, UProject project) {
             try {
                 project.ustxVersion = kUstxVersion;
-                project.FilePath = filePath;
                 project.BeforeSave();
-                File.WriteAllText(filePath, Yaml.DefaultSerializer.Serialize(project), Encoding.UTF8);
+                string text = Yaml.DefaultSerializer.Serialize(project);
+                File.WriteAllText(filePath, text, Encoding.UTF8);
+                project.FilePath = filePath;
                 project.Saved = true;
                 project.AfterSave();
                 Preferences.Default.RecoveryPath = string.Empty;
                 Preferences.Save();
                 DocManager.Inst.Recovered = false;
+                return true;
             } catch (Exception ex) {
+                Log.Error(ex, $"Failed to save project: {filePath}");
                 var e = new MessageCustomizableException($"Failed to save ustx: {filePath}", $"<translate:errors.failed.save>: {filePath}", ex);
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+                return false;
             }
         }
 
@@ -156,8 +166,7 @@ namespace OpenUtau.Core.Format {
         public static bool SaveOpenUtauCompatible(string filePath, UProject project) {
             try {
                 var clone = BuildOpenUtauCompatible(project);
-                Save(filePath, clone);
-                return true;
+                return Save(filePath, clone);
             } catch (Exception ex) {
                 Log.Error(ex, $"Failed to export OpenUtau project: {filePath}");
                 var e = new MessageCustomizableException($"Failed to export OpenUtau project: {filePath}",

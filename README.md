@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出，以及音块 pitch 与 PITD 曲线两种音高编辑。
 
-**版本**：OpenDaw 1.4.2（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.4.3（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.4.2)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.4.3)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -46,6 +46,7 @@
 - **`.odp`**：新建/另存为默认格式。内容仍是**明文 YAML**（USTX schema），原版 OpenUtau 不会默认接管。
 - 旧 `.ustx` 仍可打开/导入/拖放；模板与旧工程夹具保持 `.ustx` 兼容。自动保存（`-autosave.odp`）、崩溃备份（`-backup.odp`）与恢复也使用 `.odp`。
 - **文件关联**：OpenDaw 启动时把 `.odp` 关联到当前 `OpenDaw.exe`（仅 HKCU，无需管理员；安装器同样注册，卸载器仅在 `.odp` 仍指向 `OpenDaw.Project` 时清理）。**完全不接管 `.ustx`**：应用、安装器、卸载器都不写、不改、不删 `.ustx`。便携版启动时会把 `.odp` 指向当前副本；`OpenDaw.exe --register-odp` 可只注册 `.odp` 后退出。
+- **崩溃恢复/自动保存的路径修复（1.4.3）**：从 `*-autosave.odp` / `*-backup.odp`（或旧 `.ustx` 备份）恢复时，工程会回到原工程路径；原工程不存在时作为未命名工程，保存时走另存为，不再把 `-autosave.odp` 当作工程文件回写。恢复后的工程会标记为未保存并在关闭时提示保存。保存失败时不会改动工程的已保存状态或路径。
 - **另存为 OpenUtau 工程（`.ustx`，不含乐器轨）**：文件菜单入口。导出副本中移除全部 Instrument 轨及其 part 并重排轨道号；保留 Vocal 与 Audio 轨，以及 Vocal 的歌手、音素器、渲染器/resampler/wavtool、名称/颜色/音量/声像、TrackExpressions、表达式图、音符/歌词；原 `.odp` 工程不被修改。
 
 ### 混音与其他
@@ -65,7 +66,7 @@
 
 ## 使用
 
-1. 解压 `OpenDaw-1.4.2-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.4.3-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
@@ -102,7 +103,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.4.2-win-x64.zip`、`OpenDaw-1.4.2-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.4.3-win-x64.zip`、`OpenDaw-1.4.3-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---
