@@ -1,6 +1,6 @@
 # NOTICE
 
-OpenDaw 1.4.1 is a derivative work built on **OpenUtau 0.1.576.0**.
+OpenDaw 1.4.2 is a derivative work built on **OpenUtau 0.1.576.0**.
 
 - Upstream project: OpenUtau — https://github.com/openutau/OpenUtau
 - Upstream tag: `0.1.576`
@@ -26,6 +26,7 @@ The clean OpenDaw release contains **only** the OpenDaw application, the 10 buil
 - **Track properties and type swap:** full Instrument / Vocal properties dialogs; in-place undoable Vocal ↔ Instrument conversion that keeps notes and both sides' settings; right-click conversion entries.
 - **UI and branding:** OpenDaw product/assembly name, version, window title, welcome page and splash wordmark; original OpenUtau icon; upstream update check disabled. Internal code namespaces remain `OpenUtau.*`.
 - **Fixes:** stereo hosted-instrument mix channel count; per-track export includes audio wave parts; `.ust` export `Project=` path follows the project extension; render no longer disposes a superseded `CancellationTokenSource` while an old render task may still read its token.
+- **Editing (1.4.2):** Instrument tracks no longer auto-shorten/move other notes when a new note is drawn over them or an edge is dragged into a neighbour; Vocal tracks keep the original monophonic auto-trim.
 - **Performance (1.4.1):** instrument parts are content-addressed and rendered PCM is cached in the `MixPlanner` and in a shared bounded LRU cache, so unchanged VST3/VST2/SF2/built-in parts are not re-rendered for playback, export or later passes. The caching/cancellation design was informed by the DAWNOU reference source (no DAWNOU code is included).
 
 The full change history is in the repository commits. Earlier 1.0–1.4 iteration notes referenced development fixtures, a demo song and third-party content that are **not** part of the clean release.

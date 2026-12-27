@@ -9,6 +9,7 @@ using OpenUtau.App.Controls;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.Editing;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
@@ -265,10 +266,13 @@ namespace OpenUtau.App.Views {
                 activeTone = note.tone;
                 PlaybackManager.Inst.PlayTone(MusicMath.ToneToFreq(note.tone));
             }
-            if (note != null) {
-                var prev = vm.NotesViewModel.Part!.notes.FirstOrDefault(n => n.position < note.position && note.position < n.End);
+            var drawPart = vm.NotesViewModel.Part;
+            if (note != null && drawPart != null) {
+                // Instrument tracks are polyphonic: drawing over an existing note must
+                // not shorten it. Vocal tracks keep the original auto-shorten behaviour.
+                var prev = NoteOverlapEditPolicy.PreviousNoteToShorten(DocManager.Inst.Project, drawPart, note);
                 if (prev != null) {
-                    DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(vm.NotesViewModel.Part, prev, note.position - prev.End));
+                    DocManager.Inst.ExecuteCmd(new ResizeNoteCommand(drawPart, prev, note.position - prev.End));
                 }
             }
         }
@@ -353,11 +357,15 @@ namespace OpenUtau.App.Views {
             var project = DocManager.Inst.Project;
             var notesVm = vm.NotesViewModel;
             var part = notesVm.Part;
-            this.resizeNeighbor = altHeld;
             if (part == null) {
                 return;
             }
             int snapUnit = project.resolution * 4 / notesVm.SnapDiv;
+            // Instrument tracks allow overlaps: edge-dragging one note into a
+            // neighbour must not shorten/move that neighbour. Vocal tracks keep the
+            // original auto-trim behaviour (Alt still resizes the neighbour there).
+            bool autoShorten = NoteOverlapEditPolicy.AutoShortenOverlappingNotes(project, part);
+            this.resizeNeighbor = altHeld && autoShorten;
             int newTick = notesVm.PointToTick(point);
             if (notesVm.IsSnapOn) {
                 newTick = fromStart
@@ -385,7 +393,8 @@ namespace OpenUtau.App.Views {
                 if (!fromStart && neighborNote.position < note.End + deltaDuration) adjacent = true;
                 if (fromStart && note.position - deltaDuration < neighborNote.End) adjacent = true;
             }
-            var resizeNeighbor = notesVm.Selection.Count <= 1
+            var resizeNeighbor = autoShorten
+                && notesVm.Selection.Count <= 1
                 && neighborNote != null
                 && (this.resizeNeighbor || deltaDuration > 0 || neighborNote.duration < neighborNoteLength)
                 && adjacent;
