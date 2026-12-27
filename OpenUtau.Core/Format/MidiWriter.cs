@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using Melanchall.DryWetMidi.Core;
 using Melanchall.DryWetMidi.Interaction;
+using OpenUtau.Core.Instruments;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using System.Text;
@@ -38,9 +39,48 @@ namespace OpenUtau.Core.Format {
     }
 
     public static class MidiWriter {
+        /// <summary>Program/Bank Select as read from a MIDI track chunk.</summary>
+        public struct MidiTrackProgram {
+            public int Channel;
+            public int Bank;
+            public int Patch;
+        }
+
+        /// <summary>
+        /// Reads the first Program Change of a MIDI track (and the preceding Bank
+        /// Select CC0, if any). Channel 10 (index 9) maps to GM percussion bank 128.
+        /// </summary>
+        public static MidiTrackProgram? ReadTrackProgram(TrackChunk trackChunk) {
+            int bank = 0;
+            using var objectsManager = new TimedObjectsManager<TimedEvent>(trackChunk.Events);
+            foreach (var timed in objectsManager.Objects.OrderBy(e => e.Time)) {
+                if (timed.Event is ControlChangeEvent cc && (int)cc.ControlNumber == 0) {
+                    bank = (int)cc.ControlValue;
+                } else if (timed.Event is ProgramChangeEvent pc) {
+                    int channel = (int)pc.Channel;
+                    return new MidiTrackProgram {
+                        Channel = channel,
+                        Bank = channel == 9 ? 128 : bank,
+                        Patch = (int)pc.ProgramNumber,
+                    };
+                }
+            }
+            return null;
+        }
+
         //Create a blank new project and import data from midi files
         //Including tempo
-        static public UProject LoadProject(string file) {
+        static public UProject LoadProject(string file) => LoadProjectCore(file, mapInstruments: false);
+
+        /// <summary>
+        /// New-project MIDI import with GM SoundFont mapping: tracks whose MIDI
+        /// chunk carries a Program Change (and Bank Select) become Instrument
+        /// tracks using the first playable SoundFont and the matching bank:patch
+        /// preset, when that preset exists. Other tracks stay Vocal as before.
+        /// </summary>
+        static public UProject LoadProjectWithInstruments(string file) => LoadProjectCore(file, mapInstruments: true);
+
+        static UProject LoadProjectCore(string file, bool mapInstruments) {
             UProject project = new UProject();
             Ustx.AddDefaultExpressions(project);
             project.FilePath = file;
@@ -67,13 +107,38 @@ namespace OpenUtau.Core.Format {
             project.tracks = new List<UTrack>();
 
             var parts = ParseParts(midi, PPQ, project);
-            foreach (var part in parts) {
+            List<MidiTrackProgram?> trackPrograms = new List<MidiTrackProgram?>();
+            if (mapInstruments) {
+                foreach (var chunk in midi.GetTrackChunks()) {
+                    if (chunk.GetNotes().Any()) {
+                        trackPrograms.Add(ReadTrackProgram(chunk));
+                    }
+                }
+            }
+            UInstrument? gmSoundFont = null;
+            if (mapInstruments) {
+                gmSoundFont = InstrumentManager.Inst.Instruments.FirstOrDefault(i =>
+                    i.SourceType == InstrumentSourceType.SoundFont && i.IsPlayable);
+            }
+            for (int i = 0; i < parts.Count; ++i) {
+                var part = parts[i];
                 var track = new UTrack(project) {
                     TrackNo = project.tracks.Count
                 };
                 part.trackNo = track.TrackNo;
                 if(part.name != "New Part"){
                     track.TrackName = part.name;
+                }
+                if (mapInstruments && gmSoundFont != null && i < trackPrograms.Count && trackPrograms[i] is MidiTrackProgram program) {
+                    string presetId = $"{program.Bank}:{program.Patch}";
+                    var presets = SoundFontBundleInspector.ListPresets(gmSoundFont.Path);
+                    if (presets.Any(p => p.Bank == program.Bank && p.Patch == program.Patch)) {
+                        track.TrackType = UTrackType.Instrument;
+                        track.InstrumentId = gmSoundFont.Id;
+                        track.InstrumentPreset = presetId;
+                        track.InstrumentFlags = string.Empty;
+                        track.TrackColor = "Orange";
+                    }
                 }
                 part.AfterLoad(project, track);
                 project.tracks.Add(track);

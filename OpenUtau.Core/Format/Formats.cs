@@ -81,7 +81,7 @@ namespace OpenUtau.Core.Format {
                     project = Ust.Load(files);
                     break;
                 case ProjectFormats.Midi:
-                    project = MidiWriter.LoadProject(files[0]);
+                    project = MidiWriter.LoadProjectWithInstruments(files[0]);
                     break;
                 case ProjectFormats.Ufdata:
                     project = Ufdata.Load(files[0]);

@@ -17,10 +17,10 @@
     <AssemblyTitle>OpenDaw</AssemblyTitle>
     <Product>OpenDaw</Product>
     <Company>OpenDaw</Company>
-    <Version>1.6.5</Version>
-    <AssemblyVersion>1.6.5.0</AssemblyVersion>
-    <FileVersion>1.6.5.0</FileVersion>
-    <InformationalVersion>1.6.5 (OpenUtau 0.1.576 base, VST3/VST2/SF2 hosting, system instrument detection, instrument parameters + automation envelopes, Ample Sound chord compatibility, copy notes to part, instrument-only VST filtering, SF2 preset selection, .odp, MITNC-1.0)</InformationalVersion>
+    <Version>1.6.6</Version>
+    <AssemblyVersion>1.6.6.0</AssemblyVersion>
+    <FileVersion>1.6.6.0</FileVersion>
+    <InformationalVersion>1.6.6 (OpenUtau 0.1.576 base, VST3/VST2/SF2 hosting, system instrument detection, instrument parameters + automation envelopes, Ample Sound chord compatibility, copy notes to part, instrument-only VST filtering, SF2 preset selection, MIDI GM preset mapping, .odp, MITNC-1.0)</InformationalVersion>
     <!-- Some VST2 modules are incompatible with the CET shadow stack; PluginUI.Host
          recommends disabling CET compatibility for plug-in host applications. -->
     <CETCompat>false</CETCompat>
