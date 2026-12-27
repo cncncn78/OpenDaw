@@ -87,7 +87,7 @@ namespace OpenUtau.UiTest {
         public void NewProjectHasThreeTrackKinds() {
             WithMainWindow("opendaw-three-track-kinds", window => {
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
 
@@ -129,12 +129,12 @@ namespace OpenUtau.UiTest {
                 Assert.False(audioVm.IsSingerVisible);
                 Assert.True(audioVm.IsAudioInfoVisible);
 
-                // Three add-track buttons exist (audio, vocal, instrument).
+                // Four add-track buttons exist (audio, vocal, instrument, effects).
                 var adder = window.GetVisualDescendants().OfType<TrackAdder>().SingleOrDefault();
                 Assert.NotNull(adder);
                 var addButtons = adder!.GetVisualDescendants().OfType<Button>()
                     .Where(b => b.Classes.Contains("trackAdd")).ToList();
-                Assert.Equal(3, addButtons.Count);
+                Assert.Equal(4, addButtons.Count);
             });
         }
 
@@ -142,7 +142,7 @@ namespace OpenUtau.UiTest {
         public void InstrumentFlyoutListsSourceTypesAndSelects() {
             WithMainWindow("opendaw-instrument-flyout-main", window => {
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var track = DocManager.Inst.Project.tracks[2];
@@ -204,7 +204,7 @@ namespace OpenUtau.UiTest {
         public void InstrumentSettingsDialogEditsFlagsAndSyncsSliders() {
             WithMainWindow("opendaw-instrument-settings-main", window => {
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var track = DocManager.Inst.Project.tracks[2];
@@ -324,7 +324,7 @@ namespace OpenUtau.UiTest {
             HeadlessUi.Run(() => {
                 MainWindowTest.InitCore();
                 HeadlessUi.Errors.Clear();
-                var project = OpenUtau.Core.Format.Ustx.Create();
+                var project = MainWindowTest.CreateProjectWithTracks();
                 var track = project.tracks[2];
                 track.InstrumentId = "builtin.nova-saw";
                 track.InstrumentFlags = "g0";
@@ -407,7 +407,7 @@ namespace OpenUtau.UiTest {
                 Assert.Contains("hosted", installed.StatusLabel);
 
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var track = DocManager.Inst.Project.tracks[2];
@@ -476,7 +476,7 @@ namespace OpenUtau.UiTest {
                 Assert.Contains("hosted", sf2.StatusLabel);
 
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var track = DocManager.Inst.Project.tracks[2];
@@ -536,7 +536,7 @@ namespace OpenUtau.UiTest {
         public void InstrumentPropertiesDialogEditsTrackAttributesAndInstrument() {
             WithMainWindow("opendaw-instrument-properties-main", window => {
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var track = DocManager.Inst.Project.tracks[2];
@@ -583,7 +583,7 @@ namespace OpenUtau.UiTest {
         public void VocalPropertiesDialogEditsTrackSingerPhonemizerAndRenderer() {
             WithMainWindow("opendaw-vocal-properties-main", window => {
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var track = DocManager.Inst.Project.tracks[1];
@@ -644,7 +644,7 @@ namespace OpenUtau.UiTest {
         public void VocalPropertiesSwapToInstrumentKeepsNotesAndIsUndoable() {
             WithMainWindow("opendaw-vocal-to-instrument-main", window => {
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var project = DocManager.Inst.Project;
@@ -718,7 +718,7 @@ namespace OpenUtau.UiTest {
         public void InstrumentPropertiesSwapToVocalKeepsInstrumentSettingsAndIsUndoable() {
             WithMainWindow("opendaw-instrument-to-vocal-main", window => {
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var project = DocManager.Inst.Project;
@@ -781,7 +781,7 @@ namespace OpenUtau.UiTest {
         public void HeaderConversionSwapsVocalAndInstrumentDirectly() {
             WithMainWindow("opendaw-header-conversion-main", window => {
                 var viewModel = ViewModelOf(window);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var project = DocManager.Inst.Project;

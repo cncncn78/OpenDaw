@@ -16,9 +16,9 @@ namespace OpenUtau.Core.Editing {
 
         [Fact]
         public void OdpAssociationNeverClaimsUstx() {
-            Assert.Equal(new[] { ".odp" }, OpenDawFileAssociation.OwnedExtensions);
+            Assert.Equal(new[] { ".odpx" }, OpenDawFileAssociation.OwnedExtensions);
             Assert.DoesNotContain(".ustx", OpenDawFileAssociation.OwnedExtensions);
-            Assert.Equal(".odp", OpenDawFileAssociation.Extension);
+            Assert.Equal(".odpx", OpenDawFileAssociation.Extension);
         }
 
         [Fact]
@@ -26,7 +26,7 @@ namespace OpenUtau.Core.Editing {
             var dir = Path.Combine(Path.GetTempPath(), "opendaw-export-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try {
-                var project = UstxFormat.Create();
+                var project = OpenUtau.Test.TestProject.Create();
                 var audio = project.tracks[0];
                 var vocal = project.tracks[1];
                 var instrument = project.tracks[2];

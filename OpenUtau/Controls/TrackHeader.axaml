@@ -156,6 +156,10 @@
 
         <!-- Instrument track rows: instrument / sound source type / flags.
              These occupy exactly the singer / phonemizer / renderer positions. -->
+        <Button Name="EffectButton" Grid.Row="1" Grid.ColumnSpan="4" Classes="clear" Margin="1" Padding="2,0,0,0" Height="18" IsVisible="{Binding IsEffectsVisible}"
+                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
+                Content="{Binding EffectSummary}" Click="EffectButtonClicked"
+                ToolTip.Tip="{Binding EffectSummary}"/>
         <Button Name="InstrumentButton" Grid.Row="1" Grid.ColumnSpan="4" Classes="clear" Margin="1" Padding="2,0,0,0" Height="18" IsVisible="{Binding IsInstrumentVisible}"
                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Focusable="False"
                 Content="{Binding InstrumentName}" Click="InstrumentButtonClicked" ContextRequested="InstrumentButtonContextRequested"

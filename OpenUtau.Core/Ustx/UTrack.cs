@@ -20,6 +20,7 @@ namespace OpenUtau.Core.Ustx {
         Audio = 1,
         /// <summary>Instrument track: DAW-style notes played by an OpenDaw instrument.</summary>
         Instrument = 2,
+        Effects = 3,
     }
 
     public class URenderSettings {
@@ -112,6 +113,11 @@ namespace OpenUtau.Core.Ustx {
         public string InstrumentFlags { get; set; } = string.Empty;
         /// <summary>Selected SoundFont preset for an SF2 instrument: "bank:patch" (bank 128 = GM drums). Empty = 0:0.</summary>
         public string InstrumentPreset { get; set; } = string.Empty;
+        /// <summary>Target track number of an effect track (-1 = not chosen yet). Only audio/vocal/instrument tracks are valid targets.</summary>
+        public int EffectTargetTrackNo { get; set; } = -1;
+        /// <summary>Serial effect chain of an effect track (VST3/VST2 effects and built-in effects).</summary>
+        public List<UTrackEffect> EffectChain { get; set; } = new List<UTrackEffect>();
+        [YamlIgnore] public bool IsEffects => TrackType == UTrackType.Effects;
         /// <summary>
         /// Native instrument parameter values (normalized 0..1) keyed by parameter
         /// id (VST3/VST2 numeric id as text). Only non-default values are stored.
@@ -345,6 +351,12 @@ namespace OpenUtau.Core.Ustx {
             InstrumentId ??= string.Empty;
             InstrumentFlags ??= string.Empty;
             InstrumentPreset ??= string.Empty;
+            EffectChain ??= new List<UTrackEffect>();
+            EffectChain.RemoveAll(e => e == null || string.IsNullOrWhiteSpace(e.EffectId));
+            if (TrackType != UTrackType.Effects) {
+                EffectChain.Clear();
+                EffectTargetTrackNo = -1;
+            }
             InstrumentParams ??= new Dictionary<string, double>();
             InstrumentAutomation ??= new Dictionary<string, List<UAutomationPoint>>();
             InstrumentAutomation = InstrumentAutomation
@@ -406,5 +418,12 @@ namespace OpenUtau.Core.Ustx {
                 Muted = true;
             }
         }
+    }
+
+    /// <summary>One effect in an effect track's serial chain.</summary>
+    public class UTrackEffect {
+        public string EffectId { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public bool Enabled { get; set; } = true;
     }
 }

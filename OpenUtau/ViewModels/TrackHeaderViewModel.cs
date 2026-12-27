@@ -30,8 +30,27 @@ namespace OpenUtau.App.ViewModels {
         public bool IsVocal => track.TrackType == UTrackType.Vocal;
         public bool IsAudio => track.TrackType == UTrackType.Audio;
         public bool IsInstrument => track.TrackType == UTrackType.Instrument;
-        public string TrackTypeShort => IsInstrument ? "INST" : IsAudio ? "AUDIO" : "VOX";
-        public string TrackTypeLabel => IsInstrument ? "Instrument track" : IsAudio ? "Audio track" : "Vocal track";
+        public bool IsEffects => track.TrackType == UTrackType.Effects;
+        public UTrack Track => track;
+        public bool IsEffectsVisible => IsEffects;
+        public string EffectSummary {
+            get {
+                if (!IsEffects) return string.Empty;
+                var project = DocManager.Inst.Project;
+                string target = track.EffectTargetTrackNo >= 0 && track.EffectTargetTrackNo < project.tracks.Count
+                    ? project.tracks[track.EffectTargetTrackNo].TrackName
+                    : "(no target)";
+                int count = track.EffectChain?.Count(e => e != null && e.Enabled) ?? 0;
+                return $"FX → {target}  ·  {count} effect{(count == 1 ? "" : "s")}";
+            }
+        }
+        public void RefreshEffects() {
+            this.RaisePropertyChanged(nameof(EffectSummary));
+            this.RaisePropertyChanged(nameof(IsEffects));
+            this.RaisePropertyChanged(nameof(IsEffectsVisible));
+        }
+        public string TrackTypeShort => IsEffects ? "FX" : IsInstrument ? "INST" : IsAudio ? "AUDIO" : "VOX";
+        public string TrackTypeLabel => IsEffects ? "Effect track" : IsInstrument ? "Instrument track" : IsAudio ? "Audio track" : "Vocal track";
         public string AudioInfoText => "Audio clip · drop MP3 / WAV";
         public UInstrument Instrument => InstrumentManager.Inst.GetOrDefault(track.InstrumentId);
         public string InstrumentName => Instrument.Name;
@@ -47,7 +66,7 @@ namespace OpenUtau.App.ViewModels {
             ? "Default instrument flags"
             : "Instrument flags: " + track.InstrumentFlags;
         public string InstrumentToolTip => $"{Instrument.Name} — {Instrument.SourceTypeDisplay}\n{Instrument.Description}";
-        public string AvatarToolTip => IsInstrument
+        public string AvatarToolTip => IsEffects ? $"Effect track: {EffectSummary}" : IsInstrument
             ? $"{TrackTypeLabel}: {Instrument.Name} ({Instrument.SourceTypeDisplay})"
             : IsAudio ? "Audio track" : (Singer?.Name ?? "Vocal track");
         public ReactiveCommand<USinger, RxVoid> SelectSingerCommand { get; }

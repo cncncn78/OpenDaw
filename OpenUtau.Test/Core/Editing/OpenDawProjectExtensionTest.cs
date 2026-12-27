@@ -13,8 +13,8 @@ namespace OpenUtau.Core.Editing {
             var dir = Path.Combine(Path.GetTempPath(), "opendaw-odp-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try {
-                var path = Path.Combine(dir, "song.odp");
-                var project = OpenUtau.Core.Format.Ustx.Create();
+                var path = Path.Combine(dir, "song.odpx");
+                var project = OpenUtau.Test.TestProject.Create();
                 UstxFormat.Save(path, project);
 
                 Assert.True(File.Exists(path));
@@ -24,13 +24,13 @@ namespace OpenUtau.Core.Editing {
                 Assert.Contains("track_type:", text);
                 Assert.False(File.ReadAllBytes(path).Take(2).SequenceEqual(new byte[] { 0x50, 0x4B }));
 
-                // Format detection is content-based, so .odp loads just like a project.
+                // Format detection is content-based, so .odpx loads just like a project.
                 Assert.Equal(ProjectFormats.Ustx, Formats.DetectProjectFormat(path));
                 var loaded = UstxFormat.Load(path);
                 Assert.Equal(path, loaded.FilePath);
                 Assert.Equal(3, loaded.tracks.Count);
 
-                // Legacy .ustx files remain readable (only the newly saved extension is .odp).
+                // Legacy .ustx files remain readable (only the newly saved extension is .odpx).
                 var legacy = Path.Combine(dir, "legacy.ustx");
                 File.Copy(path, legacy);
                 Assert.Equal(ProjectFormats.Ustx, Formats.DetectProjectFormat(legacy));

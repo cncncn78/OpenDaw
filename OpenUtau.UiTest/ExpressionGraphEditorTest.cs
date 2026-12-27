@@ -46,7 +46,7 @@ namespace OpenUtau.UiTest {
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
             var original = DocManager.Inst.Project;
-            var project = Core.Format.Ustx.Create();
+            var project = MainWindowTest.CreateProjectWithTracks();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             var window = new ExpressionsDialog { Width = 1000, Height = 640 };
             try {
@@ -135,7 +135,7 @@ namespace OpenUtau.UiTest {
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
             var original = DocManager.Inst.Project;
-            var project = Core.Format.Ustx.Create();
+            var project = MainWindowTest.CreateProjectWithTracks();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             var window = new ExpressionsDialog { Width = 1100, Height = 640 };
             try {
@@ -169,7 +169,7 @@ namespace OpenUtau.UiTest {
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
             var original = DocManager.Inst.Project;
-            var project = Core.Format.Ustx.Create();
+            var project = MainWindowTest.CreateProjectWithTracks();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             var window = new ExpressionsDialog { Width = 1100, Height = 640 };
             try {
@@ -219,7 +219,7 @@ namespace OpenUtau.UiTest {
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
             var original = DocManager.Inst.Project;
-            var project = Core.Format.Ustx.Create();
+            var project = MainWindowTest.CreateProjectWithTracks();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             ExpressionGraphEdits.Apply(project, draft => {
                 draft.Graphs.Add(new UExpressionGraph { id = "a", name = "Graph A", renderer = Renderers.WORLDLINE_R2 });

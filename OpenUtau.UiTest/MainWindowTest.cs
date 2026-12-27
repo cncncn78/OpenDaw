@@ -30,6 +30,30 @@ namespace OpenUtau.UiTest {
 
         // What SplashWindow.Start does before showing the main window, minus audio. The splash itself
         // can't run headless: it waits for screens, which the headless platform doesn't report.
+        /// <summary>Test helper: project with the legacy three default tracks.</summary>
+        public static UProject CreateProjectWithTracks() {
+            var project = OpenUtau.Core.Format.Ustx.Create();
+            project.tracks.Add(new UTrack("Audio 1") { TrackNo = 0, TrackType = UTrackType.Audio, TrackColor = "Green" });
+            project.tracks.Add(new UTrack("Vocal 1") { TrackNo = 1, TrackType = UTrackType.Vocal, TrackColor = "Blue" });
+            project.tracks.Add(new UTrack("Instrument 1") {
+                TrackNo = 2, TrackType = UTrackType.Instrument, TrackColor = "Orange",
+                InstrumentId = OpenUtau.Core.Instruments.InstrumentManager.DefaultInstrumentId, InstrumentFlags = string.Empty,
+            });
+            return project;
+        }
+
+        /// <summary>Test helper: load a project with the legacy three tracks (stable headers like the old New Project default).</summary>
+        public static void NewProjectWithTracks(MainWindowViewModel viewModel) {
+            LoadProjectWithTracks(viewModel);
+        }
+
+        public static void LoadProjectWithTracks(MainWindowViewModel viewModel) {
+            var project = CreateProjectWithTracks();
+            DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
+            viewModel.Page = 1;
+            OpenUtau.UiTest.HeadlessUi.Flush();
+        }
+
         internal static void InitCore() {
             if (coreInitialized) {
                 return;
@@ -158,14 +182,18 @@ namespace OpenUtau.UiTest {
                 Click(window, FindButtonWithText(window, "welcome.new"));
 
                 Assert.Equal(1, ViewModelOf(window).Page);
-                var trackCount = DocManager.Inst.Project.tracks.Count;
-                Assert.True(trackCount > 0);
-                // One header per track in the new project.
-                var headers = window.GetVisualDescendants().OfType<TrackHeader>().ToList();
-                Assert.Equal(trackCount, headers.Count);
-                Assert.All(headers, header => AssertHasSize(header));
+                // New projects start with no tracks; every kind is added manually.
+                Assert.Equal(0, DocManager.Inst.Project.tracks.Count);
+                Assert.Empty(window.GetVisualDescendants().OfType<TrackHeader>());
                 AssertHasSize(window.FindControl<Control>("partsCanvas"));
                 AssertRendered(window);
+                Click(window, FindButtonWithText(window, "tracks.type.audio"));
+                Click(window, FindButtonWithText(window, "tracks.type.vocal"));
+                Click(window, FindButtonWithText(window, "tracks.type.instrument"));
+                Assert.Equal(3, DocManager.Inst.Project.tracks.Count);
+                var headers = window.GetVisualDescendants().OfType<TrackHeader>().ToList();
+                Assert.Equal(3, headers.Count);
+                Assert.All(headers, header => AssertHasSize(header));
             });
         }
 
@@ -209,8 +237,11 @@ namespace OpenUtau.UiTest {
         public void SingerFlyoutSearches() {
             WithMainWindow(nameof(SingerFlyoutSearches), window => WithFakeSingers(11, new[] { 0, 1, 2 }, new[] { 5, 6, 7 }, singers => {
                 singers[4].SearchTerms.Add("kasane teto");
-                Click(window, FindButtonWithText(window, "welcome.new"));
-                var header = window.GetVisualDescendants().OfType<TrackHeader>().First();
+                // New projects are empty; load a project with the legacy default tracks to test the singer flyout.
+                MainWindowTest.LoadProjectWithTracks(ViewModelOf(window));
+                // Pick the vocal track header (audio/instrument headers expose no singer button).
+                var header = window.GetVisualDescendants().OfType<TrackHeader>()
+                    .First(h => h.DataContext is TrackHeaderViewModel vm && vm.IsVocal);
                 Click(window, header.FindControl<Button>("SingerButton")!);
 
                 var flyout = window.GetVisualDescendants().OfType<SingerFlyout>().SingleOrDefault();

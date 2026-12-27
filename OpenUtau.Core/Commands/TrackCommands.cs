@@ -233,6 +233,41 @@ namespace OpenUtau.Core {
         public override void Unexecute() => track.InstrumentPreset = oldPreset;
     }
 
+    /// <summary>Changes the target track and serial effect chain of an effect track (undoable).</summary>
+    public class TrackChangeEffectSettingsCommand : TrackCommand {
+        readonly int oldTarget;
+        readonly int newTarget;
+        readonly List<UTrackEffect> oldChain;
+        readonly List<UTrackEffect> newChain;
+        public TrackChangeEffectSettingsCommand(UProject project, UTrack track, int targetTrackNo, IEnumerable<UTrackEffect> chain) {
+            this.project = project;
+            this.track = track;
+            this.oldTarget = track.EffectTargetTrackNo;
+            this.newTarget = targetTrackNo;
+            this.oldChain = CloneChain(track.EffectChain);
+            this.newChain = CloneChain(chain);
+        }
+        public static List<UTrackEffect> CloneChain(IEnumerable<UTrackEffect>? chain) {
+            var result = new List<UTrackEffect>();
+            if (chain != null) {
+                foreach (var e in chain) {
+                    if (e == null || string.IsNullOrWhiteSpace(e.EffectId)) continue;
+                    result.Add(new UTrackEffect { EffectId = e.EffectId, Name = e.Name, Enabled = e.Enabled });
+                }
+            }
+            return result;
+        }
+        public override string ToString() => "Change effect track";
+        public override void Execute() {
+            track.EffectTargetTrackNo = newTarget;
+            track.EffectChain = CloneChain(newChain);
+        }
+        public override void Unexecute() {
+            track.EffectTargetTrackNo = oldTarget;
+            track.EffectChain = CloneChain(oldChain);
+        }
+    }
+
     /// <summary>Changes the stored native parameter values of an instrument track.</summary>
     public class TrackChangeInstrumentParamsCommand : TrackCommand {
         readonly Dictionary<string, double> newParams;

@@ -13,7 +13,7 @@ namespace OpenUtau.Core.Render {
     /// </summary>
     public class RenderCancellationTest {
         static UProject BuildProject() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = "builtin.nova-saw";
             var part = new UVoicePart { trackNo = 2, position = 0, Duration = 1920, name = "Lead" };

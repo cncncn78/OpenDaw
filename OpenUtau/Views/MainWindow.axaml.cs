@@ -419,7 +419,7 @@ namespace OpenUtau.App.Views {
         async Task SaveAsUstx() {
             // Export a copy for original OpenUtau: Instrument tracks are removed,
             // Vocal track settings and parts are preserved, and the current project
-            // stays on its .odp file.
+            // stays on its .odpx file.
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.saveasustx", FilePicker.USTX);
             if (string.IsNullOrEmpty(file)) {
@@ -440,7 +440,7 @@ namespace OpenUtau.App.Views {
                 this, "menu.file.saveas", FilePicker.ODP);
             if (!string.IsNullOrEmpty(file)) {
                 if (string.IsNullOrEmpty(Path.GetExtension(file))) {
-                    file += ".odp";
+                    file += ".odpx";
                 }
                 viewModel.SaveProject(file);
             }
@@ -1081,7 +1081,7 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnDrop(object? sender, DragEventArgs args) {
-            string[] ProjectExts = { ".odp", ".ustx", ".ust", ".vsqx", ".ufdata", ".musicxml", ".mid", ".midi", ".svp" };
+            string[] ProjectExts = { ".odpx", ".ustx", ".ust", ".vsqx", ".ufdata", ".musicxml", ".mid", ".midi", ".svp" };
             string[] ArchiveExts = { ".zip", ".rar", ".uar" };
             string[] AudioExts = { ".mp3", ".wav", ".ogg", ".flac", ".m4a" };
             string[] SupportedExts = ProjectExts

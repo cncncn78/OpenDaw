@@ -913,7 +913,9 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="tracks.type.audio">音频</system:String>
   <system:String x:Key="tracks.type.vocal">人声</system:String>
   <system:String x:Key="tracks.type.instrument">乐器</system:String>
-  <system:String x:Key="tracks.add.audio.tip">添加音频轨，用于 mp3 / wav / ogg / flac 音频片段</system:String>
+
+    <system:String x:Key="tracks.type.effects">效果</system:String>
+    <system:String x:Key="tracks.add.effects.tip">添加效果轨（必须选择作用的音频/人声/乐器轨）</system:String>  <system:String x:Key="tracks.add.audio.tip">添加音频轨，用于 mp3 / wav / ogg / flac 音频片段</system:String>
   <system:String x:Key="tracks.add.vocal.tip">添加人声轨（歌手、音素器与 resampler）</system:String>
   <system:String x:Key="tracks.add.instrument.tip">添加由 OpenDaw 乐器演奏的乐器轨</system:String>
   <system:String x:Key="tracks.instrument.source">音源类型</system:String>

@@ -22,7 +22,7 @@ namespace OpenUtau.App {
         public static void Main(string[] args) {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             InitLogging();
-            // Headless helper for installers/tests: claim .odp, nothing else, then exit.
+            // Headless helper for installers/tests: claim .odpx, nothing else, then exit.
             if (Array.IndexOf(args, "--register-odp") >= 0) {
                 OpenUtau.Core.Util.OpenDawFileAssociation.EnsureAssociated();
                 return;
@@ -46,7 +46,7 @@ namespace OpenUtau.App {
                 $"{RuntimeInformation.RuntimeIdentifier}");
             Log.Information($"Data path = {PathManager.Inst.DataPath}");
             Log.Information($"Cache path = {PathManager.Inst.CachePath}");
-            // Claim .odp for this executable (portable or installed). This never
+            // Claim .odpx for this executable (portable or installed). This never
             // touches .ustx, which stays with OpenUtau.
             if (OpenUtau.Core.Util.OpenDawFileAssociation.IsSupported) {
                 OpenUtau.Core.Util.OpenDawFileAssociation.EnsureAssociated();

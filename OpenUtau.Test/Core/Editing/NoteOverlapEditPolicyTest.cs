@@ -10,7 +10,7 @@ namespace OpenUtau.Core.Editing {
     public class NoteOverlapEditPolicyTest {
         [Fact]
         public void InstrumentTrackKeepsOverlappingNotesWhenDrawing() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var part = new UVoicePart { trackNo = 2, position = 0, Duration = 1920, name = "Inst" };
             var oldNote = project.CreateNote(60, 0, 960);
             var newNote = project.CreateNote(64, 480, 480);
@@ -24,7 +24,7 @@ namespace OpenUtau.Core.Editing {
 
         [Fact]
         public void VocalTrackStillShortensTheNoteUnderTheNewNote() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var part = new UVoicePart { trackNo = 1, position = 0, Duration = 1920, name = "Vox" };
             var oldNote = project.CreateNote(60, 0, 960);
             var newNote = project.CreateNote(64, 480, 480);
@@ -45,7 +45,7 @@ namespace OpenUtau.Core.Editing {
 
         [Fact]
         public void NoPreviousNoteMeansNothingToShorten() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var part = new UVoicePart { trackNo = 1, position = 0, Duration = 1920, name = "Vox" };
             var newNote = project.CreateNote(64, 480, 480);
             part.notes.Add(newNote);

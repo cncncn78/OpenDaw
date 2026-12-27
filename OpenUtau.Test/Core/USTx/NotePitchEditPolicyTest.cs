@@ -59,7 +59,7 @@ namespace OpenUtau.Core.Ustx {
 
         [Fact]
         public void OverlappingInstrumentNotesStayValidAndKeepNormalColourState() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             var part = new UVoicePart { trackNo = 2, position = 0, Duration = 1920, name = "Chords" };
             part.notes.Add(project.CreateNote(60, 0, 960));
@@ -75,7 +75,7 @@ namespace OpenUtau.Core.Ustx {
 
         [Fact]
         public void OverlappingVocalNotesStillReportOverlapError() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var vocalTrack = project.tracks[1];
             vocalTrack.Singer = null;
             var part = new UVoicePart { trackNo = 1, position = 0, Duration = 1920, name = "Vocal" };

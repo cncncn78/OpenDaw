@@ -108,7 +108,7 @@ namespace OpenUtau.Core.Format {
         /// <param name="files">Names of the files to be loaded</param>
         /// <summary>
         /// True for crash backups/autosaves written next to a project
-        /// ("name-autosave.odp", "name-backup.odp", or legacy .ustx variants).
+        /// ("name-autosave.odpx", "name-backup.odpx", or legacy .ustx variants).
         /// Opening one must recover the original project path, never keep the
         /// autosave filename as Project.FilePath.
         /// </summary>
@@ -118,7 +118,8 @@ namespace OpenUtau.Core.Format {
             }
             string name = Path.GetFileName(path);
             string ext = Path.GetExtension(name);
-            if (!ext.Equals(".odp", StringComparison.OrdinalIgnoreCase)
+            if (!ext.Equals(".odpx", StringComparison.OrdinalIgnoreCase)
+                && !ext.Equals(".odp", StringComparison.OrdinalIgnoreCase)
                 && !ext.Equals(".ustx", StringComparison.OrdinalIgnoreCase)) {
                 return false;
             }
@@ -131,6 +132,8 @@ namespace OpenUtau.Core.Format {
         /// </summary>
         public static string RecoveryOriginalPath(string path) {
             return path
+                .Replace("-autosave.odpx", ".odpx", StringComparison.OrdinalIgnoreCase)
+                .Replace("-backup.odpx", ".odpx", StringComparison.OrdinalIgnoreCase)
                 .Replace("-autosave.odp", ".odp", StringComparison.OrdinalIgnoreCase)
                 .Replace("-backup.odp", ".odp", StringComparison.OrdinalIgnoreCase)
                 .Replace("-autosave.ustx", ".ustx", StringComparison.OrdinalIgnoreCase)
@@ -140,7 +143,7 @@ namespace OpenUtau.Core.Format {
         public static void LoadProject(string[] files) {
             // Welcome-page recovery, Ctrl+O, drag/drop, recent files and startup
             // arguments all go through here. A crash backup must behave like
-            // recovery, otherwise Project.FilePath stays "*-autosave.odp" and the
+            // recovery, otherwise Project.FilePath stays "*-autosave.odpx" and the
             // next Save writes to (or is denied on) the autosave file.
             if (files != null && files.Length > 0 && IsRecoveryFile(files[0])) {
                 RecoveryProject(files);
@@ -183,7 +186,7 @@ namespace OpenUtau.Core.Format {
                 } else {
                     // The original project is gone: treat the recovered copy as an
                     // untitled project so Save asks for a new path instead of writing
-                    // to name-autosave.odp.
+                    // to name-autosave.odpx.
                     project.FilePath = string.Empty;
                     project.Saved = false;
                 }

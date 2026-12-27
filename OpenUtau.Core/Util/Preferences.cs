@@ -60,7 +60,8 @@ namespace OpenUtau.Core.Util {
             //Users can choose adding .ust, .vsqx and .mid files to recent files or not
             string ext = Path.GetExtension(filePath);
             switch(ext){
-                case ".odp":
+                case ".odpx":
+                case ".odp": // legacy OpenDaw project extension
                 case ".ustx":
                     AddRecentFile(filePath);
                     break;

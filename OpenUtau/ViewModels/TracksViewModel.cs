@@ -300,6 +300,7 @@ namespace OpenUtau.App.ViewModels {
             string baseName = trackType switch {
                 UTrackType.Audio => "Audio",
                 UTrackType.Instrument => "Instrument",
+            UTrackType.Effects => "Effect",
                 _ => "Vocal",
             };
             int number = project.tracks.Count(t => t.TrackType == trackType) + 1;
@@ -314,6 +315,7 @@ namespace OpenUtau.App.ViewModels {
                 TrackColor = trackType switch {
                     UTrackType.Audio => "Green",
                     UTrackType.Instrument => "Orange",
+                UTrackType.Effects => "Purple",
                     _ => "Blue",
                 },
             };
@@ -333,7 +335,7 @@ namespace OpenUtau.App.ViewModels {
             // Audio tracks only carry imported audio; clicking their empty area
             // must not create a vocal/instrument note part. Drop or import audio
             // instead (Import Audio / drag files onto the window).
-            if (project.tracks[trackNo].TrackType == UTrackType.Audio) {
+            if ((project.tracks[trackNo].TrackType == UTrackType.Audio || project.tracks[trackNo].TrackType == UTrackType.Effects)) {
                 return null;
             }
             PointToLineTick(point, out int left, out int right);

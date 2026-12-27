@@ -13,7 +13,7 @@ namespace OpenUtau.Test.Core.Editing {
     /// </summary>
     public class CopyNotesToPartTest {
         static (UProject project, UVoicePart source, UVoicePart target) Build() {
-            var project = UstxFormat.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var source = new UVoicePart { trackNo = 0, position = 0, Duration = 1920, name = "Source" };
             var target = new UVoicePart { trackNo = 1, position = 960, Duration = 960, name = "Target" };
             var a = project.CreateNote(60, 0, 480);
@@ -125,7 +125,7 @@ namespace OpenUtau.Test.Core.Editing {
 
         [Fact]
         public void TargetThatIsAlreadyLongEnoughKeepsItsDuration() {
-            var project = UstxFormat.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var source = new UVoicePart { trackNo = 0, position = 0, Duration = 960, name = "Source" };
             var target = new UVoicePart { trackNo = 1, position = 0, Duration = 19200, name = "Long target" };
             source.notes.Add(project.CreateNote(60, 0, 240));

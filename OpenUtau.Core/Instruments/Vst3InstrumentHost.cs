@@ -21,6 +21,8 @@ namespace OpenUtau.Core.Instruments {
         public string Version { get; init; } = string.Empty;
         /// <summary>True when moduleinfo declares an Instrument/Synth audio class.</summary>
         public bool IsInstrument { get; init; }
+        /// <summary>True when moduleinfo declares an Fx audio class (effect, not instrument).</summary>
+        public bool IsEffect { get; init; }
         /// <summary>False when moduleinfo.json is missing, in which case the host probes after load.</summary>
         public bool HasModuleInfo { get; init; }
         public string Error { get; init; } = string.Empty;
@@ -70,6 +72,7 @@ namespace OpenUtau.Core.Instruments {
             string vendor = "Third-party";
             string version = string.Empty;
             bool isInstrument = false;
+            bool isEffect = false;
             bool hasModuleInfo = false;
             if (!string.IsNullOrEmpty(moduleInfo) && File.Exists(moduleInfo)) {
                 try {
@@ -103,6 +106,9 @@ namespace OpenUtau.Core.Instruments {
                                     if (InstrumentSubCategories.Any(k => s.Contains(k, StringComparison.OrdinalIgnoreCase))) {
                                         isInstrument = true;
                                     }
+                                    if (s.Contains("Fx", StringComparison.OrdinalIgnoreCase)) {
+                                        isEffect = true;
+                                    }
                                 }
                             }
                         }
@@ -120,6 +126,7 @@ namespace OpenUtau.Core.Instruments {
                     Version = version,
                     HasModuleInfo = hasModuleInfo,
                     IsInstrument = isInstrument,
+                    IsEffect = isEffect,
                     Error = "no Windows x86_64 VST3 binary in bundle",
                 };
             }
@@ -131,6 +138,7 @@ namespace OpenUtau.Core.Instruments {
                 Version = version,
                 HasModuleInfo = hasModuleInfo,
                 IsInstrument = isInstrument,
+                IsEffect = isEffect,
             };
         }
 

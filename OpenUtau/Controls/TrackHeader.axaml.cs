@@ -165,6 +165,18 @@ namespace OpenUtau.App.Controls {
             }
         }
 
+        async void EffectButtonClicked(object sender, RoutedEventArgs args) {
+            args.Handled = true;
+            if (ViewModel == null) {
+                return;
+            }
+            var dialog = new OpenUtau.App.Views.EffectTrackDialog(DocManager.Inst.Project, ViewModel.Track);
+            if (TopLevel.GetTopLevel(this) is Window owner) {
+                await dialog.ShowDialog(owner);
+            }
+            ViewModel.RefreshEffects();
+        }
+
         void InstrumentButtonClicked(object sender, RoutedEventArgs args) {
             args.Handled = true;
             ShowInstrumentFlyout(sender);

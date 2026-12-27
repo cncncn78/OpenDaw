@@ -10,11 +10,11 @@ using Xunit;
 namespace OpenUtau.Core.Instruments {
     /// <summary>
     /// Instrument parameter automation envelopes: interpolation/hold semantics,
-    /// render-hash invalidation, .odp round-trip, undo, and instrument-change clearing.
+    /// render-hash invalidation, .odpx round-trip, undo, and instrument-change clearing.
     /// </summary>
     public class InstrumentAutomationTest {
         static (UProject project, UTrack track) BuildProject() {
-            var project = UstxFormat.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = "builtin.nova-saw";
             return (project, track);
@@ -92,7 +92,7 @@ namespace OpenUtau.Core.Instruments {
                     P(480, 0.25),
                 };
                 track.InstrumentAutomation["empty"] = new List<UAutomationPoint>();
-                var path = Path.Combine(dir, "automation.odp");
+                var path = Path.Combine(dir, "automation.odpx");
                 Assert.True(UstxFormat.Save(path, project));
                 var text = File.ReadAllText(path);
                 Assert.Contains("instrument_automation", text);

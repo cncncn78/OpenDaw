@@ -36,7 +36,7 @@ namespace OpenUtau.Core.Editing {
 
         [Fact]
         public void TrackLookupUsesThePartsTrackType() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var vocalPart = new UVoicePart { trackNo = 1 };
             var instrumentPart = new UVoicePart { trackNo = 2 };
             Assert.True(NoteBatchEditPolicy.IsAllowed(project, vocalPart, new AutoLegato()));

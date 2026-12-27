@@ -46,6 +46,14 @@
             <TextBlock Text="{DynamicResource tracks.type.vocal}" VerticalAlignment="Center" FontSize="12"/>
           </StackPanel>
         </Button>
+        <!-- Effects track (target must be chosen in the dialog) -->
+        <Button Classes="trackAdd" Click="EffectsButtonClicked" ToolTip.Tip="{DynamicResource tracks.add.effects.tip}">
+          <StackPanel Orientation="Horizontal" Spacing="4">
+            <Path Classes="addIcon"
+                  Data="M12,2L14.5,9H22L16,13.5L18.5,21L12,16.5L5.5,21L8,13.5L2,9H9.5L12,2Z"/>
+            <TextBlock Text="{DynamicResource tracks.type.effects}" VerticalAlignment="Center" FontSize="12"/>
+          </StackPanel>
+        </Button>
         <!-- Instrument track -->
         <Button Classes="trackAdd" Click="InstrumentButtonClicked" ToolTip.Tip="{DynamicResource tracks.add.instrument.tip}">
           <StackPanel Orientation="Horizontal" Spacing="4">

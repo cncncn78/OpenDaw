@@ -10,7 +10,7 @@ namespace OpenUtau.Core.Instruments {
     /// <summary>
     /// SoundFont preset selection: bank:patch parsing, preset metadata cache,
     /// renderer selecting that preset on MeltySynth channels, render-hash
-    /// invalidation, .odp round-trip and undo/instrument-change semantics.
+    /// invalidation, .odpx round-trip and undo/instrument-change semantics.
     /// </summary>
     public class Sf2PresetTest {
         static string? FindRepoRoot() {
@@ -25,7 +25,7 @@ namespace OpenUtau.Core.Instruments {
         }
 
         static (UProject project, UTrack track, UVoicePart part) Build(UInstrument sf2, string preset) {
-            var project = UstxFormat.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = sf2.Id;
             track.InstrumentFlags = string.Empty;
@@ -100,14 +100,14 @@ namespace OpenUtau.Core.Instruments {
 
         [Fact]
         public void PresetSurvivesSaveLoadAndUndoCommands() {
-            var project = UstxFormat.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = "sf2:bank";
             track.InstrumentPreset = "0:40";
             var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "opendaw-sf2-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try {
-                var path = System.IO.Path.Combine(dir, "preset.odp");
+                var path = System.IO.Path.Combine(dir, "preset.odpx");
                 Assert.True(UstxFormat.Save(path, project));
                 var loaded = UstxFormat.Load(path);
                 Assert.Equal("0:40", loaded.tracks[2].InstrumentPreset);

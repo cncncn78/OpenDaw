@@ -46,7 +46,7 @@ namespace OpenUtau.UiTest {
             }
             MainWindowTest.InitCore();
             HeadlessUi.Errors.Clear();
-            var project = Core.Format.Ustx.Create();
+            var project = MainWindowTest.CreateProjectWithTracks();
             DocManager.Inst.ExecuteCmd(new LoadProjectNotification(project));
             var manager = InstrumentManager.Inst;
             manager.InstallVst3(Path.Combine(root, "tools", "vsttest", "dexed"));

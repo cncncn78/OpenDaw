@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using OpenUtau.Core.Instruments;
 using OpenUtau.Core.SignalChain;
+using OpenUtau.Core.Effects;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using OpenUtau.Classic;
@@ -215,6 +216,8 @@ namespace OpenUtau.Core.Render {
                 ISignalSource trackOut = !applyMixFx ? fader
                     : wait ? MixFxSource.WrapWith(fader, track.MixFx)
                     : MixFxSource.WrapLive(fader, track);
+                // Effect tracks targeting this track run after its fader/MixFx.
+                trackOut = EffectChainBuilder.Wrap(trackOut, project, i);
                 trackOutputs.Add(trackOut);
             }
             var task = Task.Run(() => {
@@ -252,7 +255,7 @@ namespace OpenUtau.Core.Render {
         }
 
         // for export
-        public List<SlotMixSource> RenderTracks(TaskScheduler uiScheduler, ref CancellationTokenSource cancellation, MixPlanner planner) {
+        public List<ISignalSource?> RenderTracks(TaskScheduler uiScheduler, ref CancellationTokenSource cancellation, MixPlanner planner) {
             var newCancellation = new CancellationTokenSource();
             var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
             if (oldCancellation != null) {
@@ -261,7 +264,7 @@ namespace OpenUtau.Core.Render {
                 oldCancellation.Cancel();
             }
             var cancellationToken = newCancellation.Token;
-            var trackMixes = new List<SlotMixSource>();
+            var trackMixes = new List<ISignalSource?>();
             var requests = PrepareRequests();
             var instrumentRequests = PrepareInstrumentRequests();
             if (requests.Length == 0 && instrumentRequests.Length == 0 && !project.parts.OfType<UWavePart>().Any(p => p.Samples != null)) {
@@ -308,7 +311,7 @@ namespace OpenUtau.Core.Render {
                 }
                 RenderRequests(trackRequests, newCancellation, false, planner);
                 RenderInstruments(trackInstruments, cancellationToken, planner);
-                trackMixes.Add(planner.GetTrackSource(t));
+                trackMixes.Add(EffectChainBuilder.Wrap(planner.GetTrackSource(t), project, t));
             }
             return trackMixes;
         }

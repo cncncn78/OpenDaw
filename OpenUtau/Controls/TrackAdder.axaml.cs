@@ -75,5 +75,13 @@ namespace OpenUtau.App.Controls {
         private void InstrumentButtonClicked(object sender, RoutedEventArgs e) {
             (DataContext as TracksViewModel)?.AddTrack(Core.Ustx.UTrackType.Instrument);
         }
+
+        private async void EffectsButtonClicked(object sender, RoutedEventArgs e) {
+            var project = Core.DocManager.Inst.Project;
+            var dialog = new Views.EffectTrackDialog(project, null);
+            if (Avalonia.Controls.TopLevel.GetTopLevel(this) is Window owner) {
+                await dialog.ShowDialog(owner);
+            }
+        }
     }
 }

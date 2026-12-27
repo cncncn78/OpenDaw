@@ -5,17 +5,17 @@ using Serilog;
 
 namespace OpenUtau.Core.Util {
     /// <summary>
-    /// Registers OpenDaw as the per-user handler for .odp projects. Only .odp is
+    /// Registers OpenDaw as the per-user handler for .odpx projects. Only .odpx is
     /// ever touched: .ustx belongs to OpenUtau and must not be claimed, changed
     /// or removed here. The same registration is written by the installer and
-    /// cleaned up by the uninstaller; running a portable copy re-points .odp at
+    /// cleaned up by the uninstaller; running a portable copy re-points .odpx at
     /// the current executable.
     /// </summary>
     public static class OpenDawFileAssociation {
         public const string ProgId = "OpenDaw.Project";
-        public const string Extension = ".odp";
+        public const string Extension = ".odpx";
 
-        /// <summary>Extensions this application claims. Deliberately only .odp.</summary>
+        /// <summary>Extensions this application claims. Deliberately only .odpx.</summary>
         public static readonly string[] OwnedExtensions = { Extension };
 
         public static bool IsSupported => OperatingSystem.IsWindows();
@@ -60,7 +60,7 @@ namespace OpenUtau.Core.Util {
         }
 
         /// <summary>
-        /// Claims .odp for the current executable (HKCU only; no admin required).
+        /// Claims .odpx for the current executable (HKCU only; no admin required).
         /// Returns true when the important entries were written. Never writes .ustx.
         /// </summary>
         public static bool EnsureAssociated() {
@@ -79,7 +79,7 @@ namespace OpenUtau.Core.Util {
                 ok &= SetString($@"Software\Classes\{ProgId}\DefaultIcon", null, icon);
                 ok &= SetString($@"Software\Classes\{ProgId}\shell\open\command", null, $"\"{exe}\" \"%1\"");
                 // Register the capability as well, so OpenDaw shows up as an app
-                // for .odp in Windows Default Apps; again, nothing for .ustx.
+                // for .odpx in Windows Default Apps; again, nothing for .ustx.
                 ok &= SetString(@"Software\RegisteredApplications", "OpenDaw", @"Software\OpenDaw\Capabilities");
                 ok &= SetString(@"Software\OpenDaw\Capabilities", "ApplicationName", "OpenDaw");
                 ok &= SetString(@"Software\OpenDaw\Capabilities", "ApplicationDescription", "OpenDaw project");
@@ -90,7 +90,7 @@ namespace OpenUtau.Core.Util {
                 }
                 return ok;
             } catch (Exception e) {
-                Log.Warning(e, "Could not associate .odp with OpenDaw.");
+                Log.Warning(e, "Could not associate .odpx with OpenDaw.");
                 return false;
             }
         }

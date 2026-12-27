@@ -1038,7 +1038,9 @@ General
   <system:String x:Key="tracks.type.audio">Audio</system:String>
   <system:String x:Key="tracks.type.vocal">Vocal</system:String>
   <system:String x:Key="tracks.type.instrument">Instrument</system:String>
-  <system:String x:Key="tracks.add.audio.tip">Add an Audio track for mp3 / wav / ogg / flac clips</system:String>
+
+    <system:String x:Key="tracks.type.effects">Effects</system:String>
+    <system:String x:Key="tracks.add.effects.tip">Add an Effect track (choose its audio/vocal/instrument target)</system:String>  <system:String x:Key="tracks.add.audio.tip">Add an Audio track for mp3 / wav / ogg / flac clips</system:String>
   <system:String x:Key="tracks.add.vocal.tip">Add a Vocal track with singer, phonemizer and resampler</system:String>
   <system:String x:Key="tracks.add.instrument.tip">Add an Instrument track played by an OpenDaw instrument</system:String>
   <system:String x:Key="tracks.instrument.source">Sound source type</system:String>

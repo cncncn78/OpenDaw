@@ -1094,6 +1094,35 @@ namespace OpenUtau.App.ViewModels {
             playbackNotes = Part?.notes.ToArray() ?? Array.Empty<UNote>();
         }
 
+        /// <summary>All notes sounding at the tick (chords/stacked notes highlight together).</summary>
+        public List<UNote> FindVoiceNotesAtTick(int tick) {
+            var result = new List<UNote>();
+            int low = 0;
+            int high = playbackNotes.Length - 1;
+            // Find the first note whose right bound is after the tick, then scan
+            // forward while the left bound is not past the tick.
+            int first = playbackNotes.Length;
+            while (low <= high) {
+                int mid = low + (high - low) / 2;
+                if (playbackNotes[mid].RightBound <= tick) {
+                    low = mid + 1;
+                } else {
+                    first = mid;
+                    high = mid - 1;
+                }
+            }
+            for (int i = first; i < playbackNotes.Length; ++i) {
+                var note = playbackNotes[i];
+                if (note.LeftBound > tick) {
+                    break;
+                }
+                if (tick >= note.LeftBound && tick < note.RightBound) {
+                    result.Add(note);
+                }
+            }
+            return result;
+        }
+
         public UNote? FindVoiceNoteAtTick(int tick) {
             int low = 0;
             int high = playbackNotes.Length - 1;

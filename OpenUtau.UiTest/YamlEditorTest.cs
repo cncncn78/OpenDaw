@@ -201,6 +201,8 @@ namespace OpenUtau.UiTest {
                     dialog.Show();
                     viewModel.Singer = new FolderSinger("Singer A", dirA);
                     HeadlessUi.Flush();
+                    System.Threading.Thread.Sleep(150);
+                    HeadlessUi.Flush();
                     var tabs = dialog.FindControl<TabControl>("Tabs")!;
                     var characterTab = dialog.FindControl<TabItem>("CharacterYamlTab")!;
                     var yamlEditor = dialog.FindControl<YamlEditor>("CharacterYamlEditor")!;

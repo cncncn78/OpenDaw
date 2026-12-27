@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 using OpenUtau.App.Controls;
+using OpenUtau.App.ViewModels;
 using OpenUtau.App.Views;
 using Xunit;
 
@@ -55,7 +56,8 @@ namespace OpenUtau.UiTest {
                 window.Show();
                 window.InitProject();
                 HeadlessUi.Flush();
-                OpenEditor(window);
+                var mainVm = Assert.IsType<MainWindowViewModel>(window.DataContext);
+                MainWindowTest.LoadProjectWithTracks(mainVm);
                 var (editor, digits, value) = OpenValueEditor(window, editorName);
 
                 var at = digits.TranslatePoint(new Point(), window)!.Value;

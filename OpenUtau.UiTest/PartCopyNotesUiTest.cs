@@ -40,7 +40,7 @@ namespace OpenUtau.UiTest {
                 window.InitProject();
                 HeadlessUi.Flush();
                 var viewModel = Assert.IsType<MainWindowViewModel>(window.DataContext);
-                viewModel.NewProject();
+                MainWindowTest.NewProjectWithTracks(viewModel);
                 viewModel.Page = 1;
                 HeadlessUi.Flush();
                 var project = DocManager.Inst.Project;

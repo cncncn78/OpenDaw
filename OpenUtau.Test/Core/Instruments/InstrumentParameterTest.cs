@@ -14,7 +14,7 @@ namespace OpenUtau.Core.Instruments {
     /// </summary>
     public class InstrumentParameterTest {
         static (UProject project, UTrack track) BuildProject() {
-            var project = UstxFormat.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = "builtin.nova-saw";
             return (project, track);
@@ -47,7 +47,7 @@ namespace OpenUtau.Core.Instruments {
             try {
                 var (project, track) = BuildProject();
                 track.InstrumentParams = new Dictionary<string, double> { ["0"] = 0.125, ["7"] = 0.875 };
-                var path = Path.Combine(dir, "params.odp");
+                var path = Path.Combine(dir, "params.odpx");
                 Assert.True(UstxFormat.Save(path, project));
                 var loaded = UstxFormat.Load(path);
                 var loadedTrack = loaded.tracks[2];

@@ -104,26 +104,9 @@ namespace OpenUtau.Core.Format {
         public static UProject Create() {
             UProject project = new UProject() { Saved = false };
             AddDefaultExpressions(project);
-            // OpenDaw starts with one track of each kind, in the order the
-            // three kinds are numbered: audio, vocal, instrument.
+            // New projects start empty: audio, vocal, instrument and effect
+            // tracks are all created manually from the track adder.
             project.tracks.Clear();
-            project.tracks.Add(new UTrack("Audio 1") {
-                TrackNo = 0,
-                TrackType = UTrackType.Audio,
-                TrackColor = "Green",
-            });
-            project.tracks.Add(new UTrack("Vocal 1") {
-                TrackNo = 1,
-                TrackType = UTrackType.Vocal,
-                TrackColor = "Blue",
-            });
-            project.tracks.Add(new UTrack("Instrument 1") {
-                TrackNo = 2,
-                TrackType = UTrackType.Instrument,
-                TrackColor = "Orange",
-                InstrumentId = InstrumentManager.DefaultInstrumentId,
-                InstrumentFlags = string.Empty,
-            });
             return project;
         }
 
@@ -170,9 +153,10 @@ namespace OpenUtau.Core.Format {
             try {
                 Directory.CreateDirectory(PathManager.Inst.BackupsPath);
                 string ext = Path.GetExtension(filePath);
-                if (!ext.Equals(".odp", StringComparison.OrdinalIgnoreCase)
+                if (!ext.Equals(".odpx", StringComparison.OrdinalIgnoreCase)
+                    && !ext.Equals(".odp", StringComparison.OrdinalIgnoreCase)
                     && !ext.Equals(".ustx", StringComparison.OrdinalIgnoreCase)) {
-                    ext = ".odp";
+                    ext = ".odpx";
                 }
                 string name = Path.GetFileNameWithoutExtension(filePath);
                 if (string.IsNullOrWhiteSpace(name)) {

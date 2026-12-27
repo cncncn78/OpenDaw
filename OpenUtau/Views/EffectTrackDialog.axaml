@@ -1,0 +1,37 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ustx="using:OpenUtau.Core.Ustx"
+        x:Class="OpenUtau.App.Views.EffectTrackDialog"
+        Width="580" Height="500" MinWidth="460" MinHeight="380"
+        Title="Effect Track"
+        WindowStartupLocation="CenterOwner">
+  <Grid Margin="16" RowDefinitions="Auto,10,Auto,8,Auto,8,*,12,Auto">
+    <TextBlock Grid.Row="0" x:Name="HintText" TextWrapping="Wrap" FontSize="12" Opacity="0.82"/>
+    <StackPanel Grid.Row="2" Spacing="4">
+      <TextBlock Text="Target track (required — audio, vocal or instrument)" FontSize="13" FontWeight="SemiBold"/>
+      <ComboBox x:Name="TargetBox" HorizontalAlignment="Stretch" SelectionChanged="OnTargetChanged"/>
+    </StackPanel>
+    <StackPanel Grid.Row="4" Spacing="4">
+      <TextBlock Text="Available effects (VST3 / VST2 effects + built-in EQ, compressor, reverb)" FontSize="13" FontWeight="SemiBold"/>
+      <Grid ColumnDefinitions="*,8,Auto">
+        <ComboBox Grid.Column="0" x:Name="EffectBox" HorizontalAlignment="Stretch"/>
+        <Button Grid.Column="2" x:Name="AddButton" Content="Add to chain" Click="OnAddClicked"/>
+      </Grid>
+    </StackPanel>
+    <Grid Grid.Row="6" RowDefinitions="Auto,4,*">
+      <TextBlock Grid.Row="0" Text="Effect chain (runs top to bottom, serially)" FontSize="13" FontWeight="SemiBold"/>
+      <ListBox Grid.Row="2" x:Name="ChainList" SelectionMode="Single">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="ustx:UTrackEffect">
+            <TextBlock Text="{Binding Name}"/>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+    <Grid Grid.Row="8" ColumnDefinitions="Auto,8,Auto,*,Auto,8,Auto">
+      <Button Grid.Column="0" x:Name="RemoveButton" Content="Remove selected" Click="OnRemoveClicked"/>
+      <Button Grid.Column="4" x:Name="OkButton" Content="OK" Click="OnOkClicked" IsEnabled="False"/>
+      <Button Grid.Column="6" x:Name="CancelButton" Content="Cancel" Click="OnCancelClicked"/>
+    </Grid>
+  </Grid>
+</Window>

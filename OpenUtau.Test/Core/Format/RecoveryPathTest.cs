@@ -4,9 +4,9 @@ using Xunit;
 namespace OpenUtau.Core.Format {
     /// <summary>
     /// Regression for save failures like
-    /// "C:\...\vocal-autosave.odp access denied": opening a crash backup used to
+    /// "C:\...\vocal-autosave.odpx access denied": opening a crash backup used to
     /// load it as a normal project, leaving Project.FilePath pointing at the
-    /// autosave file; the next Save then wrote back to "*-autosave.odp" instead of
+    /// autosave file; the next Save then wrote back to "*-autosave.odpx" instead of
     /// the real project (or asking for a path when the original is gone).
     /// </summary>
     public class RecoveryPathTest {
@@ -14,8 +14,8 @@ namespace OpenUtau.Core.Format {
 
         [Fact]
         public void AutosaveAndBackupNamesAreRecoveryFiles() {
-            Assert.True(Formats.IsRecoveryFile($@"{Dir}\vocal-autosave.odp"));
-            Assert.True(Formats.IsRecoveryFile($@"{Dir}\vocal-backup.odp"));
+            Assert.True(Formats.IsRecoveryFile($@"{Dir}\vocal-autosave.odpx"));
+            Assert.True(Formats.IsRecoveryFile($@"{Dir}\vocal-backup.odpx"));
             Assert.True(Formats.IsRecoveryFile($@"{Dir}\vocal-AUTOSAVE.ODP"));
             Assert.True(Formats.IsRecoveryFile($@"{Dir}\vocal-autosave.ustx"));
             Assert.True(Formats.IsRecoveryFile($@"{Dir}\vocal-backup.ustx"));
@@ -23,7 +23,7 @@ namespace OpenUtau.Core.Format {
 
         [Fact]
         public void NormalProjectsAndOtherFilesAreNotRecoveryFiles() {
-            Assert.False(Formats.IsRecoveryFile($@"{Dir}\vocal.odp"));
+            Assert.False(Formats.IsRecoveryFile($@"{Dir}\vocal.odpx"));
             Assert.False(Formats.IsRecoveryFile($@"{Dir}\vocal.ustx"));
             Assert.False(Formats.IsRecoveryFile($@"{Dir}\vocal.ust"));
             Assert.False(Formats.IsRecoveryFile($@"{Dir}\vocal-autosave.ust"));
@@ -33,12 +33,12 @@ namespace OpenUtau.Core.Format {
 
         [Fact]
         public void RecoveryMapsBackToTheOriginalProjectPath() {
-            Assert.Equal($@"{Dir}\vocal.odp", Formats.RecoveryOriginalPath($@"{Dir}\vocal-autosave.odp"));
-            Assert.Equal($@"{Dir}\vocal.odp", Formats.RecoveryOriginalPath($@"{Dir}\vocal-backup.odp"));
+            Assert.Equal($@"{Dir}\vocal.odpx", Formats.RecoveryOriginalPath($@"{Dir}\vocal-autosave.odpx"));
+            Assert.Equal($@"{Dir}\vocal.odpx", Formats.RecoveryOriginalPath($@"{Dir}\vocal-backup.odpx"));
             Assert.Equal($@"{Dir}\vocal.ustx", Formats.RecoveryOriginalPath($@"{Dir}\vocal-autosave.ustx"));
             Assert.Equal($@"{Dir}\vocal.ustx", Formats.RecoveryOriginalPath($@"{Dir}\vocal-backup.ustx"));
             // Non-recovery paths are unchanged.
-            Assert.Equal($@"{Dir}\vocal.odp", Formats.RecoveryOriginalPath($@"{Dir}\vocal.odp"));
+            Assert.Equal($@"{Dir}\vocal.odpx", Formats.RecoveryOriginalPath($@"{Dir}\vocal.odpx"));
         }
     }
 }

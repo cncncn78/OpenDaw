@@ -21,7 +21,7 @@ namespace OpenUtau.Core.Render {
         }
 
         static (UProject project, UTrack track, UVoicePart part) BuildProject() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = "builtin.nova-saw";
             track.InstrumentFlags = "g0 B10";

@@ -27,7 +27,7 @@ namespace OpenUtau.Core.Instruments {
         }
 
         static (UProject project, UTrack track, UVoicePart part) BuildProject(string instrumentId, string flags) {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = instrumentId;
             track.InstrumentFlags = flags;
@@ -117,7 +117,7 @@ namespace OpenUtau.Core.Instruments {
                 Assert.True(uint.TryParse(p.Id, out _), $"parameter id {p.Id} is not numeric");
             });
 
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = instrument!.Id;
             track.InstrumentFlags = "";
@@ -232,7 +232,7 @@ namespace OpenUtau.Core.Instruments {
                 Assert.True(uint.TryParse(p.Id, out _), $"parameter id {p.Id} is not numeric");
             });
 
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = instrument.Id;
             track.InstrumentFlags = "";
@@ -288,7 +288,7 @@ namespace OpenUtau.Core.Instruments {
             Assert.Contains("SF2", instrument.HeaderSourceLabel);
             Assert.True(File.Exists(Path.Combine(PathManager.Inst.InstrumentsSoundFontsPath, "TimGM6mb.sf2")));
 
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = instrument.Id;
             track.InstrumentFlags = "";
@@ -353,7 +353,7 @@ namespace OpenUtau.Core.Instruments {
             var wav = Path.Combine(AppContext.BaseDirectory, $"opendaw-test-{Guid.NewGuid():N}.wav");
             WriteTestWav(wav, 0.5);
             try {
-                var project = OpenUtau.Core.Format.Ustx.Create();
+                var project = OpenUtau.Test.TestProject.Create();
                 var wave = new UWavePart { FilePath = wav, trackNo = 0, position = 0 };
                 wave.Load(project);
                 project.parts.Add(wave);
@@ -397,7 +397,7 @@ namespace OpenUtau.Core.Instruments {
 
         [Fact]
         public void EmptyInstrumentPartDoesNotBreakMixdown() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var track = project.tracks[2];
             track.InstrumentId = "builtin.nova-saw";
             var part = new UVoicePart { trackNo = 2, position = 0, Duration = 1920, name = "Empty" };

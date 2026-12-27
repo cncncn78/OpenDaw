@@ -58,7 +58,7 @@ namespace OpenUtau.Core.Editing {
 
         [Fact]
         public void VocalPianoRollKeepsAllProjectExpressions() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var vocal = project.tracks[1];
             var abbrs = vocal.GetSupportedPianoRollExps(project).Select(d => d.abbr).ToList();
             Assert.Contains(UstxFormat.PITD, abbrs);
@@ -70,7 +70,7 @@ namespace OpenUtau.Core.Editing {
 
         [Fact]
         public void InstrumentNotePropertiesUseTheBuiltinFilteredSet() {
-            var project = OpenUtau.Core.Format.Ustx.Create();
+            var project = OpenUtau.Test.TestProject.Create();
             var instrument = project.tracks[2];
             var abbrs = instrument.GetSupportedExps(project).Select(d => d.abbr).ToList();
             Assert.Contains(UstxFormat.VEL, abbrs);

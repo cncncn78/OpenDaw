@@ -139,8 +139,8 @@ namespace OpenUtau.App.Controls {
         private bool showPlaybackNoteBounce;
         private int playPosTick = int.MinValue;
 
-        private UNote? activePlaybackNote;
-        private UNote? fadingPlaybackNote;
+        private List<UNote> activePlaybackNotes = new List<UNote>();
+        private List<UNote> fadingPlaybackNotes = new List<UNote>();
         private float activeHighlight;
         private float fadingHighlight;
         private float activeBounceElapsed;
@@ -440,20 +440,20 @@ namespace OpenUtau.App.Controls {
             float dt = (float)Math.Clamp((now - highlightLastFrame).TotalSeconds, 0, 0.1);
             highlightLastFrame = now;
             var target = ((!ShowPlaybackNoteHighlight && !ShowPlaybackNoteBounce) || !PlaybackManager.Inst.PlayingMaster)
-                ? null
-                : seek || activePlaybackNote == null ? FindPlaybackNote() : activePlaybackNote;
+                ? new List<UNote>()
+                : seek || activePlaybackNotes.Count == 0 ? FindPlaybackNotes() : activePlaybackNotes;
             bool changed = false;
-            if (target != activePlaybackNote) {
-                if (activePlaybackNote != null && activeHighlight > 0.001f) {
-                    fadingPlaybackNote = activePlaybackNote;
+            if (!SameNotes(target, activePlaybackNotes)) {
+                if (activePlaybackNotes.Count > 0 && activeHighlight > 0.001f) {
+                    fadingPlaybackNotes = activePlaybackNotes.ToList();
                     fadingHighlight = activeHighlight;
                 }
-                activePlaybackNote = target;
+                activePlaybackNotes = target.ToList();
                 activeHighlight = 0;
                 activeBounceElapsed = 0;
                 changed = true;
             }
-            float newActive = MoveTowards(activeHighlight, !ShowPlaybackNoteHighlight || activePlaybackNote == null ? 0 : 1,
+            float newActive = MoveTowards(activeHighlight, !ShowPlaybackNoteHighlight || activePlaybackNotes.Count == 0 ? 0 : 1,
                 PlaybackHighlightFadeInPerSecond * dt);
             if (newActive != activeHighlight) {
                 activeHighlight = newActive;
@@ -466,10 +466,10 @@ namespace OpenUtau.App.Controls {
                 changed = true;
             }
             if (fadingHighlight <= 0.001f) {
-                fadingPlaybackNote = null;
+                fadingPlaybackNotes.Clear();
                 fadingHighlight = 0;
             }
-            bool bouncing = ShowPlaybackNoteBounce && activePlaybackNote != null &&
+            bool bouncing = ShowPlaybackNoteBounce && activePlaybackNotes.Count > 0 &&
                 activeBounceElapsed < PlaybackNoteBounceDuration;
             if (bouncing) {
                 activeBounceElapsed += dt;
@@ -498,13 +498,25 @@ namespace OpenUtau.App.Controls {
             }
         }
 
-        private UNote? FindPlaybackNote() {
+        private List<UNote> FindPlaybackNotes() {
             var viewModel = ((PianoRollViewModel?)DataContext)?.NotesViewModel;
-            return viewModel?.FindVoiceNoteAtTick(PlayPosTick);
+            return viewModel?.FindVoiceNotesAtTick(PlayPosTick) ?? new List<UNote>();
+        }
+
+        private static bool SameNotes(List<UNote> a, List<UNote> b) {
+            if (a.Count != b.Count) {
+                return false;
+            }
+            for (int i = 0; i < a.Count; ++i) {
+                if (a[i] != b[i]) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private Vector GetPlaybackBounceOffset(UNote note) {
-            if (!ShowPlaybackNoteBounce || note != activePlaybackNote || !PlaybackManager.Inst.PlayingMaster) {
+            if (!ShowPlaybackNoteBounce || !activePlaybackNotes.Contains(note) || !PlaybackManager.Inst.PlayingMaster) {
                 return default;
             }
             double progress = Math.Clamp(activeBounceElapsed / PlaybackNoteBounceDuration, 0, 1);
@@ -573,7 +585,7 @@ namespace OpenUtau.App.Controls {
                 : (hasError ? ThemeManager.NeutralAccentBrushSemi : ThemeManager.AccentBrush1);
             if (!selectedNotes.Contains(note)) {
                 float highlight = ShowPlaybackNoteHighlight
-                    ? (note == activePlaybackNote ? activeHighlight : note == fadingPlaybackNote ? fadingHighlight : 0)
+                    ? (activePlaybackNotes.Contains(note) ? activeHighlight : fadingPlaybackNotes.Contains(note) ? fadingHighlight : 0)
                     : 0;
                 if (highlight > 0.001f) {
                     brush = BlendBrush(brush, hasError ? ThemeManager.AccentBrush3Semi : ThemeManager.AccentBrush2, highlight);

@@ -1,4 +1,4 @@
-﻿; OpenDaw 1.6.6 installer (NSIS 3.10, Modern UI 2)
+﻿; OpenDaw 1.7.0 installer (NSIS 3.10, Modern UI 2)
 ; Per-user install into %LOCALAPPDATA%\Programs\OpenDaw, no administrator rights.
 ; Build from the repository root:
 ;   tools\nsis\nsis-3.10\makensis.exe tools\installer\OpenDaw.nsi
@@ -13,7 +13,7 @@ SetCompressorDictSize 32
 CRCCheck on
 
 !define APP_NAME "OpenDaw"
-!define APP_VERSION "1.6.6"
+!define APP_VERSION "1.7.0"
 !define APP_PUBLISHER "OpenDaw contributors"
 !define APP_EXE "OpenDaw.exe"
 !define APP_ROOT "..\.."
@@ -30,17 +30,17 @@ BrandingText "${APP_NAME} ${APP_VERSION}"
 Icon "${APP_ICON}"
 UninstallIcon "${APP_ICON}"
 
-VIProductVersion "1.6.6.0"
+VIProductVersion "1.7.0.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} ${APP_VERSION} Setup"
-VIAddVersionKey /LANG=2052 "FileVersion" "1.6.6.0"
-VIAddVersionKey /LANG=2052 "ProductVersion" "1.6.6"
+VIAddVersionKey /LANG=2052 "FileVersion" "1.7.0.0"
+VIAddVersionKey /LANG=2052 "ProductVersion" "1.7.0"
 VIAddVersionKey /LANG=2052 "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "OpenDaw contributors; third-party components keep their own licenses"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} ${APP_VERSION} Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.6.6.0"
-VIAddVersionKey /LANG=1033 "ProductVersion" "1.6.6"
+VIAddVersionKey /LANG=1033 "FileVersion" "1.7.0.0"
+VIAddVersionKey /LANG=1033 "ProductVersion" "1.7.0"
 VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "OpenDaw contributors; third-party components keep their own licenses"
 
@@ -89,9 +89,9 @@ Section "OpenDaw" SEC_MAIN
     WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
     WriteRegStr HKCU "Software\${APP_NAME}" "Version" "${APP_VERSION}"
 
-    ; Claim .odp only. .ustx deliberately belongs to OpenUtau and is never
+    ; Claim .odpx only. .ustx deliberately belongs to OpenUtau and is never
     ; written, changed or removed by this installer/uninstaller.
-    WriteRegStr HKCU "Software\Classes\.odp" "" "OpenDaw.Project"
+    WriteRegStr HKCU "Software\Classes\.odpx" "" "OpenDaw.Project"
     WriteRegStr HKCU "Software\Classes\OpenDaw.Project" "" "OpenDaw Project"
     WriteRegStr HKCU "Software\Classes\OpenDaw.Project\DefaultIcon" "" "$INSTDIR\${APP_EXE},0"
     WriteRegStr HKCU "Software\Classes\OpenDaw.Project\shell\open\command" "" '"$INSTDIR\${APP_EXE}" "%1"'
@@ -99,7 +99,12 @@ Section "OpenDaw" SEC_MAIN
     WriteRegStr HKCU "Software\OpenDaw\Capabilities" "ApplicationName" "OpenDaw"
     WriteRegStr HKCU "Software\OpenDaw\Capabilities" "ApplicationDescription" "OpenDaw project"
     WriteRegStr HKCU "Software\OpenDaw\Capabilities" "ApplicationIcon" "$INSTDIR\${APP_EXE},0"
-    WriteRegStr HKCU "Software\OpenDaw\Capabilities\FileAssociations" ".odp" "OpenDaw.Project"
+    WriteRegStr HKCU "Software\OpenDaw\Capabilities\FileAssociations" ".odpx" "OpenDaw.Project"
+    ; Clean up the legacy .odp association only if it still points at OpenDaw.
+    ReadRegStr $0 HKCU "Software\Classes\.odp" ""
+    StrCmp $0 "OpenDaw.Project" 0 +2
+        DeleteRegKey HKCU "Software\Classes\.odp"
+    DeleteRegValue HKCU "Software\OpenDaw\Capabilities\FileAssociations" ".odp"
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayName" "${APP_NAME} ${APP_VERSION}"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayVersion" "${APP_VERSION}"
@@ -126,8 +131,12 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
     Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
     RMDir "$SMPROGRAMS\${APP_NAME}"
-    ; Remove the .odp association only when it still points at OpenDaw. Never
-    ; touch .ustx or another app's .odp association.
+    ; Remove the .odpx association only when it still points at OpenDaw. Never
+    ; touch .ustx or another app's .odpx association.
+    ReadRegStr $0 HKCU "Software\Classes\.odpx" ""
+    StrCmp $0 "OpenDaw.Project" 0 +2
+        DeleteRegKey HKCU "Software\Classes\.odpx"
+    ; Legacy .odp: only remove when it still points at OpenDaw.
     ReadRegStr $0 HKCU "Software\Classes\.odp" ""
     StrCmp $0 "OpenDaw.Project" 0 +2
         DeleteRegKey HKCU "Software\Classes\.odp"

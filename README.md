@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出，以及音块 pitch 与 PITD 曲线两种音高编辑。
 
-**版本**：OpenDaw 1.6.6（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.7.0（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.6.6)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.7.0)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -38,7 +38,7 @@
 - 轨头标注来源：`Built-in` / `VST3 · hosted` / `VST · hosted` / `SF2 · hosted`；效果器或不可用模块会标记并跳过。
 - **乐器轨只显示当前音源能用的表情/参数**：内置合成器显示 `VEL/VOL/ATK/DEC/GEN/BRE/LPF/NORM/MOD/SHFT` 及 `DYN/PITD/GENC/BREC/SHFC`；VST3 显示 `VEL/SHFT` + `DYN`；VST2/SF2 显示 `VEL` + `DYN`；其他及自定义未知表情不显示。人声轨保持全部表情。
 - **乐器参数（1.5.0）**：Instrument 属性对话框新增 **Instrument parameters** 面板。VST3/VST2 的原生参数（从插件枚举，跳过 hidden / read-only / program-change / bypass）以 0..1 滑杆显示，可逐个调整、Reset parameters；只把非默认值保存到工程的 `instrument_params`，渲染前按参数 id 调用 `SetParameterNormalized` / `SetParameter`，并计入乐器渲染缓存 hash（改参数只重渲染对应 part）。切换乐器会清空旧参数，撤销可恢复。内置合成器参数仍是 Flags 滑杆 + 表情/曲线；SF2 目前固定 bank 0 / program 0，没有连续参数。
-- **参数自动化包络（1.6.1）**：Instrument 属性对话框 → **Edit automation...** 打开 **Instrument parameter automation** 编辑器。对 VST3/VST2 的任意原生参数：左键空白处添加包络点、拖动移动、右键点删除、`Clear lane` 清空当前参数；X 轴为工程时间（tick，网格按拍/小节，自动吸附到 1/4 拍），Y 轴为 0..1 归一化值。点之间线性插值，首尾值向外保持；没有点的 lane 使用静态参数值/插件默认值。OK 以一次可撤销命令写入轨道的 `instrument_automation`（只保存非空 lane，明文 YAML `.odp`），并触发重渲染；渲染时在 256 采样块边界（约 5.8 ms）应用自动化值，因此自动化同样计入渲染缓存 hash。切换乐器会清空旧乐器的自动化，撤销可恢复。内置合成器（Flags/曲线）和 SF2（固定 bank 0/program 0）没有原生 VST 参数，自动化对话框会提示不可用；当前为块级分辨率，不是采样级自动化。
+- **参数自动化包络（1.6.1）**：Instrument 属性对话框 → **Edit automation...** 打开 **Instrument parameter automation** 编辑器。对 VST3/VST2 的任意原生参数：左键空白处添加包络点、拖动移动、右键点删除、`Clear lane` 清空当前参数；X 轴为工程时间（tick，网格按拍/小节，自动吸附到 1/4 拍），Y 轴为 0..1 归一化值。点之间线性插值，首尾值向外保持；没有点的 lane 使用静态参数值/插件默认值。OK 以一次可撤销命令写入轨道的 `instrument_automation`（只保存非空 lane，明文 YAML `.odpx`），并触发重渲染；渲染时在 256 采样块边界（约 5.8 ms）应用自动化值，因此自动化同样计入渲染缓存 hash。切换乐器会清空旧乐器的自动化，撤销可恢复。内置合成器（Flags/曲线）和 SF2（固定 bank 0/program 0）没有原生 VST 参数，自动化对话框会提示不可用；当前为块级分辨率，不是采样级自动化。
 - **Ample Sound 和弦兼容（1.6.2）**：Ample Sound 吉他/贝斯插件（AGML、Ample Guitar M Lite 等，VST3 与 VST2）的 `Auto Legato` 参数默认值为 0.5；该默认值会让堆叠和弦只响一个音（本机实测三音和弦 `[55,59,62]` 与单音之和的相关度仅 ~0.88，中高音被吞），并额外增加和弦的 legato 处理开销。OpenDaw 现在对 Ample Sound 插件默认把 `Auto Legato` 置 0：Instrument parameters 中显示默认 0，状态栏会说明；渲染前若用户没有显式保存该参数也会自动关闭。用户显式设置/自动化 `Auto Legato` 时以用户值为准（设回 0.5 会恢复插件原行为，也可能重新出现只响一个音）。实测修复后三音和弦与单音之和相关度 VST2 0.878→0.960、VST3 AGML 0.885→0.956；420 音符三音和弦整段渲染从 11.9s 降到约 10.5s（单音整段约 10.6s）。注意：采样类插件整段渲染本身仍需数秒；内置合成器仍近乎即时。
 - **分片间一键复制音符（1.6.3）**：在时间线/轨道区**右键一个分片** → **复制音符到分片...** 子菜单 → 选择目标分片（列出项目中其他所有分片，显示轨名、分片名与起始时间）。一键把源分片内的全部音符**深拷贝**到目标分片：源分片和源音符保留，目标分片已有音符保留；目标分片不够长时自动延长到能容纳副本；复制内容包括位置/时值/音高/歌词/tuning、pitch 点与颤音、音符表情、音素覆盖/索引；**不复制**分片级曲线、遮罩曲线或自动化包络；一次撤销会移除副本并恢复目标分片原时长；完成后选择自动切到目标分片。源分片没有音符或没有其他分片时子菜单给出禁用提示。
 - **乐器选择器只保留乐器音源（1.6.4）**：用技术属性过滤 VST3/VST2 效果器、ARA-only 桥接和无法加载的模块，效果器不再出现在乐器选择器/本机自动识别列表中：
@@ -46,7 +46,11 @@
   - **VST2**：按 VST2 category/subcategory 元数据（Instrument/Synth/Sampler/Piano/Organ/Drum/Guitar/Bass 等）判断，效果器类别直接过滤。
   - 内置合成器和 SoundFont 不受影响；选择器不再出现 `VST3 Effect` / `not an instrument` 条目；无法读取的 VST 模块进入 `ScanErrors` 并记日志，不再作为损坏的“乐器”显示。
   - 本机实测：系统自动识别从 10 项降到 **4 项**：`AGML`、`VOCALOID VSTi`、`XStudio Bridge`、`Ample Guitar M Lite`；`Auburn Sounds Graillon 3`（Fx）、`Vocoflex`、`VOCALOIDBridge`（OnlyARA）、SynthV 系列（加载失败/超时）均被过滤；扫描约 3.1 秒。`XStudio Bridge` 保留是因为其 VST3 工厂类报告 `VstInstrument`（桥接乐器，不是效果器）。
-- **SoundFont 预设选择（1.6.5，摘取 PR #1 能力）**：SoundFont 乐器现在可在 Instrument 属性对话框的 **SoundFont preset (bank:patch)** 下拉框选择预设（bank 0–127 旋律、bank 128 GM 打击乐；MeltySynth 通过 MIDI Bank Select/Program Change 选择）。预设元数据与预设列表按 文件+时间戳 缓存，不再重复解析大 SF2；`instrument_preset` 存入轨道 `.odp`，只保存非默认值也可（空 = 0:0）；预设计入乐器渲染缓存 hash；切换乐器会清空旧预设、撤销可恢复；预设修改可撤销（`TrackChangeInstrumentPresetCommand`）；渲染时按预设的 bank/program 选择通道音色（打击乐走 GM 通道 10）。
+- **SoundFont 预设选择（1.6.5，摘取 PR #1 能力）**：SoundFont 乐器现在可在 Instrument 属性对话框的 **SoundFont preset (bank:patch)** 下拉框选择预设（bank 0–127 旋律、bank 128 GM 打击乐；MeltySynth 通过 MIDI Bank Select/Program Change 选择）。预设元数据与预设列表按 文件+时间戳 缓存，不再重复解析大 SF2；`instrument_preset` 存入轨道 `.odpx`，只保存非默认值也可（空 = 0:0）；预设计入乐器渲染缓存 hash；切换乐器会清空旧预设、撤销可恢复；预设修改可撤销（`TrackChangeInstrumentPresetCommand`）；渲染时按预设的 bank/program 选择通道音色（打击乐走 GM 通道 10）。
+- **效果轨（1.7.0）**：新增第四种轨道 **Effects/效果轨**。新建时必须选择作用对象（仅音频/人声/乐器轨，不可作用于效果轨）；一条效果轨支持**多个效果器串联**（EQ → 压缩 → 混响等，按链条顺序），多条效果轨指向同一目标时按工程轨道顺序依次处理；效果轨本身不发声。效果器来源：**OpenDaw 内置效果器**（EQ、压缩器、混响，使用 SignalChain 的 BiquadEQ/SimpleCompressor/Freeverb 默认参数）和 **VST3/VST2 效果插件**（与乐器共用 Instruments/系统目录扫描，按 moduleinfo Fx / 工厂 VSTEffect / VST2 非乐器元数据过滤；VST3/VST2 音频输入输出在 ≤256 帧块上处理）。链路在播放（RenderMixdown 实时）和导出（RenderMixdown 导出、RenderTracks 分轨导出）中都会实际处理目标轨音频；未选目标、未启用效果、被静音的效果轨或非法目标自动旁路。效果链/作用对象编辑可撤销（`TrackChangeEffectSettingsCommand`），创建/编辑对话框（Effect Track）与轨道头 `FX → 目标 · N effects` 入口；`.odpx` 保存 `effect_target_track_no` 与 `effect_chain`。
+- **新项目零轨道（1.7.0）**：新建工程不再默认建立音频/人声/乐器轨，四类轨道（音频/人声/乐器/效果）全部由用户点击轨道添加区手动建立；打开旧工程（`.odpx`/旧 `.odp`/`.ustx`）与模板保持原有轨道。测试用 `TestProject`/`MainWindowTest` helper 保留旧默认轨语义。
+- **播放高亮所有当前位置音符（1.7.0）**：播放时不再只高亮单个音符，当前位置所有发声的音符（例如堆叠和弦/多个叠置音符）一起高亮，并一起淡出/弹跳；由 `NotesViewModel.FindVoiceNotesAtTick` + NotesCanvas 多音符集合实现。
+- **工程后缀改为 `.odpx`（1.7.0）**：`.odp` 与演示文稿（OpenDocument/ PowerPoint）后缀冲突，默认工程格式、保存/另存为/自动保存/崩溃备份/恢复、文件关联（HKCU，安装器/卸载器）与文件对话框均改为 `.odpx`；**旧 `.odp` 仍可打开**（内容识别），旧 `.odp` 自动保存/备份仍可被恢复识别；`.ustx` 仍仅作为旧工程/导出，不接管关联。旧 `.odp` 关联若仍指向 OpenDaw 会在安装/卸载时清理（仅当指向 OpenDaw.Project）。
 - **MIDI 导入自动映射 GM 乐器（1.6.6，摘取 PR #1 能力）**：通过“打开工程”导入 `.mid` 时，带 ProgramChange（以及 Bank Select CC0）的 MIDI 轨道会使用本机第一个可用的 SoundFont，并映射到对应 `bank:patch` 预设成为 Instrument 轨（GM 打击乐通道 10 → bank 128；只有预设存在时才映射），其余轨道仍按 Vocal 导入。`LoadProjectWithInstruments` 用于新工程导入，旧的 `LoadProject` 保持原样（测试/兼容）；`ReadTrackProgram` 可单独读取轨道的通道/银行/音色号。MIDI 曲速表导入主线本来已有。
 - **乐器轨隐藏并禁止** 人声用的批量工具：`自动连奏`、`修复重叠音符`、`将手绘音高转换为锚点音高`（Bake Pitch）；这三项在人声轨保留。
 - **乐器轨不再自动避让/缩短已有音符**（1.4.2）：在已有音符上画新音符不会缩短旧音符；拖动边缘进入相邻音符也不会自动裁剪/移动邻居。乐器轨可自由叠和弦与重叠音符；人声轨保留原来的单声部自动避让行为。
@@ -60,12 +64,12 @@
 
 ### 工程文件
 
-- **`.odp`**：新建/另存为默认格式。内容仍是**明文 YAML**（USTX schema），原版 OpenUtau 不会默认接管。
-- 旧 `.ustx` 仍可打开/导入/拖放；模板与旧工程夹具保持 `.ustx` 兼容。自动保存（`-autosave.odp`）、崩溃备份（`-backup.odp`）与恢复也使用 `.odp`。
-- **文件关联**：OpenDaw 启动时把 `.odp` 关联到当前 `OpenDaw.exe`（仅 HKCU，无需管理员；安装器同样注册，卸载器仅在 `.odp` 仍指向 `OpenDaw.Project` 时清理）。**完全不接管 `.ustx`**：应用、安装器、卸载器都不写、不改、不删 `.ustx`。便携版启动时会把 `.odp` 指向当前副本；`OpenDaw.exe --register-odp` 可只注册 `.odp` 后退出。
-- **保存失败保护与自动保存兜底（1.4.4）**：目标文件夹写入被拒绝时（例如 Windows 安全中心“受控文件夹访问/勒索软件防护”阻止写入桌面/文档），保存失败提示会说明原因并提示另存到其他文件夹或允许 `OpenDaw.exe`；同时自动把当前工程另存一份到应用自己的 `Backups\<工程名>-unsaved-时间.odp` 并在提示中给出路径。自动保存（每 30 秒）若无法写到工程目录，会自动改写到 `Backups\<工程名>-autosave.odp`，不再丢失进度；`DocManager` 只在真正写成功后才标记已自动保存。
-- **崩溃恢复/自动保存的路径修复（1.4.3）**：从 `*-autosave.odp` / `*-backup.odp`（或旧 `.ustx` 备份）恢复时，工程会回到原工程路径；原工程不存在时作为未命名工程，保存时走另存为，不再把 `-autosave.odp` 当作工程文件回写。恢复后的工程会标记为未保存并在关闭时提示保存。保存失败时不会改动工程的已保存状态或路径。
-- **另存为 OpenUtau 工程（`.ustx`，不含乐器轨）**：文件菜单入口。导出副本中移除全部 Instrument 轨及其 part 并重排轨道号；保留 Vocal 与 Audio 轨，以及 Vocal 的歌手、音素器、渲染器/resampler/wavtool、名称/颜色/音量/声像、TrackExpressions、表达式图、音符/歌词；原 `.odp` 工程不被修改。
+- **`.odpx`**（1.7.0 起；旧 `.odp` 仍可打开）：新建/另存为默认格式。`.odp` 与演示文稿后缀冲突，因此工程格式改为 `.odpx`；旧 `.odp` 工程与旧自动保存/备份仍可打开和恢复。内容仍是**明文 YAML**（USTX schema），原版 OpenUtau 不会默认接管。
+- 旧 `.ustx` 仍可打开/导入/拖放；模板与旧工程夹具保持 `.ustx` 兼容。自动保存（`-autosave.odpx`）、崩溃备份（`-backup.odpx`）与恢复也使用 `.odpx`。
+- **文件关联**：OpenDaw 启动时把 `.odpx` 关联到当前 `OpenDaw.exe`（仅 HKCU，无需管理员；安装器同样注册，卸载器仅在 `.odpx` 仍指向 `OpenDaw.Project` 时清理）。**完全不接管 `.ustx`**：应用、安装器、卸载器都不写、不改、不删 `.ustx`。便携版启动时会把 `.odpx` 指向当前副本；`OpenDaw.exe --register-odp` 可只注册 `.odpx` 后退出。
+- **保存失败保护与自动保存兜底（1.4.4）**：目标文件夹写入被拒绝时（例如 Windows 安全中心“受控文件夹访问/勒索软件防护”阻止写入桌面/文档），保存失败提示会说明原因并提示另存到其他文件夹或允许 `OpenDaw.exe`；同时自动把当前工程另存一份到应用自己的 `Backups\<工程名>-unsaved-时间.odpx` 并在提示中给出路径。自动保存（每 30 秒）若无法写到工程目录，会自动改写到 `Backups\<工程名>-autosave.odpx`，不再丢失进度；`DocManager` 只在真正写成功后才标记已自动保存。
+- **崩溃恢复/自动保存的路径修复（1.4.3）**：从 `*-autosave.odpx` / `*-backup.odpx`（或旧 `.ustx` 备份）恢复时，工程会回到原工程路径；原工程不存在时作为未命名工程，保存时走另存为，不再把 `-autosave.odpx` 当作工程文件回写。恢复后的工程会标记为未保存并在关闭时提示保存。保存失败时不会改动工程的已保存状态或路径。
+- **另存为 OpenUtau 工程（`.ustx`，不含乐器轨）**：文件菜单入口。导出副本中移除全部 Instrument 轨及其 part 并重排轨道号；保留 Vocal 与 Audio 轨，以及 Vocal 的歌手、音素器、渲染器/resampler/wavtool、名称/颜色/音量/声像、TrackExpressions、表达式图、音符/歌词；原 `.odpx` 工程不被修改。
 
 ### 混音与其他
 
@@ -84,11 +88,11 @@
 
 ## 使用
 
-1. 解压 `OpenDaw-1.6.6-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.7.0-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
-3. 新建或打开工程；默认另存为 `.odp`。需要交给原版 OpenUtau 时，用文件菜单的 **另存为 OpenUtau 工程（.ustx，不含乐器轨）**。
+3. 新建或打开工程；默认另存为 `.odpx`。需要交给原版 OpenUtau 时，用文件菜单的 **另存为 OpenUtau 工程（.ustx，不含乐器轨）**。
 
 > 安装目录同时是数据目录；卸载会移除安装目录中的全部内容（包括你添加的乐器、声库、工程与设置）。升级或保留数据请先备份。
 
@@ -121,7 +125,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.6.6-win-x64.zip`、`OpenDaw-1.6.6-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.7.0-win-x64.zip`、`OpenDaw-1.7.0-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---

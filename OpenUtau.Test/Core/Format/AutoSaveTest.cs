@@ -16,14 +16,14 @@ namespace OpenUtau.Core.Format {
             var dir = Path.Combine(Path.GetTempPath(), "opendaw-autosave-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
             try {
-                var project = UstxFormat.Create();
-                var good = Path.Combine(dir, "song-autosave.odp");
+                var project = OpenUtau.Test.TestProject.Create();
+                var good = Path.Combine(dir, "song-autosave.odpx");
                 Assert.True(UstxFormat.AutoSave(good, project));
                 Assert.True(File.Exists(good));
 
                 // A directory cannot be overwritten as a file: forces the failure
                 // path without depending on OS permissions of the machine.
-                var blocked = Path.Combine(dir, "blocked.odp");
+                var blocked = Path.Combine(dir, "blocked.odpx");
                 Directory.CreateDirectory(blocked);
                 Assert.False(UstxFormat.AutoSave(blocked, project));
             } finally {
