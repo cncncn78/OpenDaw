@@ -32,8 +32,12 @@ namespace OpenUtau.Core.Effects {
     /// Effect registry: the three built-in OpenDaw effects (EQ, compressor, reverb)
     /// plus VST3/VST2 effects found in the same instrument/system folders. The
     /// instrument picker remains instrument-only; effects are listed here instead.
-    /// Scanning is lazy (first UI use or when an effect track needs a non-builtin id),
-    /// so normal instrument playback never pays for effect probing.
+    ///
+    /// VST scanning is asynchronous and never runs on the UI thread: probing or
+    /// loading third-party VSTs in-process can be slow, show hidden dialogs or
+    /// crash the probe, and doing it synchronously while opening the Effect Track
+    /// dialog froze/crashed the app. The built-in effects are always available
+    /// immediately; VST effects are appended when the background scan finishes.
     /// </summary>
     public class EffectManager {
         public const string BuiltinEqId = "builtin.fx.eq";
@@ -43,16 +47,30 @@ namespace OpenUtau.Core.Effects {
         public static EffectManager Inst { get; } = new EffectManager();
 
         private readonly List<EffectInfo> effects = new List<EffectInfo>();
-        private bool scanned;
-        private readonly object scanLock = new object();
+        private readonly object gate = new object();
+        private Task? scanTask;
+        private bool scanStarted;
         private static readonly ConcurrentDictionary<string, EffectInfo?> vst3ProbeCache =
             new ConcurrentDictionary<string, EffectInfo?>(StringComparer.OrdinalIgnoreCase);
         private const int ProbeTimeoutMs = 1500;
 
+        /// <summary>Raised on a background thread when the asynchronous VST scan finishes.</summary>
+        public event Action? Changed;
+
         public IReadOnlyList<EffectInfo> Effects {
             get {
-                EnsureScanned();
-                return effects;
+                StartScan();
+                lock (gate) {
+                    return effects.ToList();
+                }
+            }
+        }
+
+        public bool IsScanComplete {
+            get {
+                lock (gate) {
+                    return scanTask == null || scanTask.IsCompleted;
+                }
             }
         }
 
@@ -80,29 +98,38 @@ namespace OpenUtau.Core.Effects {
             });
         }
 
-        public void Refresh() {
-            lock (scanLock) {
-                scanned = false;
-                vst3ProbeCache.Clear();
+        /// <summary>Starts the background VST effect scan once; safe to call repeatedly from any thread.</summary>
+        public void StartScan() {
+            lock (gate) {
+                if (scanStarted) {
+                    return;
+                }
+                scanStarted = true;
+                scanTask = Task.Run(() => {
+                    try {
+                        ScanVst3();
+                        ScanVst2();
+                    } catch (Exception e) {
+                        Serilog.Log.Warning(e, "Effect scan failed");
+                    } finally {
+                        try {
+                            Changed?.Invoke();
+                        } catch {
+                        }
+                    }
+                });
             }
         }
 
-        private void EnsureScanned() {
-            if (scanned) {
-                return;
+        /// <summary>Re-scans VST effects in the background (built-ins stay available).</summary>
+        public void Refresh() {
+            lock (gate) {
+                vst3ProbeCache.Clear();
+                effects.RemoveAll(e => e.Source != EffectSource.Builtin);
+                scanStarted = false;
+                scanTask = null;
             }
-            lock (scanLock) {
-                if (scanned) {
-                    return;
-                }
-                scanned = true;
-                try {
-                    ScanVst3();
-                    ScanVst2();
-                } catch (Exception e) {
-                    Serilog.Log.Warning(e, "Effect scan failed");
-                }
-            }
+            StartScan();
         }
 
         public EffectInfo? Get(string id) {
@@ -110,10 +137,38 @@ namespace OpenUtau.Core.Effects {
                 return null;
             }
             if (id.StartsWith("builtin.", StringComparison.Ordinal)) {
+                lock (gate) {
+                    return effects.FirstOrDefault(e => e.Id == id);
+                }
+            }
+            StartScan();
+            EffectInfo? found;
+            lock (gate) {
+                found = effects.FirstOrDefault(e => e.Id == id);
+            }
+            if (found != null) {
+                return found;
+            }
+            // Saved projects with a VST effect id may be opened before the background
+            // scan has finished; wait briefly (never on the UI thread during dialog
+            // creation, which only reads Effects and subscribes to Changed).
+            Task? task;
+            lock (gate) {
+                task = scanTask;
+            }
+            try {
+                task?.Wait(6000);
+            } catch {
+            }
+            lock (gate) {
                 return effects.FirstOrDefault(e => e.Id == id);
             }
-            EnsureScanned();
-            return effects.FirstOrDefault(e => e.Id == id);
+        }
+
+        private void AddEffect(EffectInfo effect) {
+            lock (gate) {
+                effects.Add(effect);
+            }
         }
 
         private static string HashKey(string path) {
@@ -166,11 +221,12 @@ namespace OpenUtau.Core.Effects {
                         }
                         continue;
                     }
-                    // No moduleinfo: probe the factory class in the background with a
-                    // hard timeout, exactly like the instrument scan.
+                    // No moduleinfo: probe the factory class in a background task with
+                    // a hard timeout. Probe failures/crashes stay inside the probe
+                    // process and never block the UI thread.
                     EffectInfo? probed = ProbeVst3Effect(full, info, system);
                     if (probed != null) {
-                        effects.Add(probed);
+                        AddEffect(probed);
                     }
                 }
             }
@@ -219,7 +275,7 @@ namespace OpenUtau.Core.Effects {
         }
 
         private void AddVst3Effect(string full, Vst3BundleInfo info, bool system) {
-            effects.Add(new EffectInfo {
+            AddEffect(new EffectInfo {
                 Id = (system ? "vst3fx:sys:" : "vst3fx:") + HashKey(full),
                 Name = !string.IsNullOrWhiteSpace(info.Name) ? info.Name : Path.GetFileNameWithoutExtension(full),
                 Author = !string.IsNullOrWhiteSpace(info.Vendor) && info.Vendor != "Third-party" ? info.Vendor : "Third-party",
@@ -240,7 +296,7 @@ namespace OpenUtau.Core.Effects {
                         if (!info.IsOk || info.IsInstrument) {
                             continue;
                         }
-                        effects.Add(new EffectInfo {
+                        AddEffect(new EffectInfo {
                             Id = (system ? "vst2fx:sys:" : "vst2fx:") + HashKey(dll),
                             Name = !string.IsNullOrWhiteSpace(info.Name) ? info.Name : Path.GetFileNameWithoutExtension(dll),
                             Author = "Third-party",

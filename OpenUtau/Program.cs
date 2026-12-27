@@ -37,7 +37,20 @@ namespace OpenUtau.App {
                     .Where(p => p.Id != Environment.ProcessId)
                     .Where(p => {
                         try {
-                            return !p.HasExited;
+                            if (p.HasExited) {
+                                return false; // stale exited entry (old handle still open)
+                            }
+                            // A crashed/hung instance may still be alive without a usable
+                            // window (or not responding). Do not let it lock the user out of
+                            // opening a fresh window; visible healthy windows still count.
+                            bool hasWindow = p.MainWindowHandle != IntPtr.Zero || !string.IsNullOrWhiteSpace(p.MainWindowTitle);
+                            if (!hasWindow && (DateTime.Now - p.StartTime).TotalSeconds > 10) {
+                                return false;
+                            }
+                            if (!p.Responding) {
+                                return false;
+                            }
+                            return true;
                         } catch {
                             return false;
                         }

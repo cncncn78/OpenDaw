@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
 using OpenUtau.Core.Effects;
@@ -57,6 +58,9 @@ namespace OpenUtau.App.Views {
                 TargetBox.SelectedIndex = -1;
             }
 
+            // Built-in effects are available immediately; VST effects are scanned
+            // on a background thread and appended through Changed (never block the
+            // dialog/UI thread while third-party plug-ins are probed).
             effects.AddRange(EffectManager.Inst.Effects);
             EffectBox.ItemsSource = effects.Select(e => e.DisplayName).ToList();
             if (effects.Count > 0) {
@@ -64,7 +68,27 @@ namespace OpenUtau.App.Views {
             }
             ChainList.ItemsSource = chain;
             chain.CollectionChanged += (_, _) => UpdateButtons();
+            EffectManager.Inst.Changed += OnEffectsChanged;
+            Closed += (_, _) => EffectManager.Inst.Changed -= OnEffectsChanged;
             UpdateButtons();
+        }
+
+        private void OnEffectsChanged() {
+            Dispatcher.UIThread.Post(RefreshEffects);
+        }
+
+        private void RefreshEffects() {
+            if (!IsVisible) {
+                return;
+            }
+            string? selectedId = EffectBox.SelectedIndex >= 0 && EffectBox.SelectedIndex < effects.Count
+                ? effects[EffectBox.SelectedIndex].Id
+                : null;
+            effects.Clear();
+            effects.AddRange(EffectManager.Inst.Effects);
+            EffectBox.ItemsSource = effects.Select(e => e.DisplayName).ToList();
+            int index = selectedId == null ? 0 : effects.FindIndex(e => e.Id == selectedId);
+            EffectBox.SelectedIndex = effects.Count == 0 ? -1 : Math.Max(0, index);
         }
 
         private void UpdateButtons() {
