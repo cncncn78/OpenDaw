@@ -2,7 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Collections.Concurrent;
 using OpenUtau.Core.Util;
+using Vst3HostSharp;
+using System.Threading.Tasks;
 using Serilog;
 
 namespace OpenUtau.Core.Instruments {
@@ -255,8 +258,100 @@ namespace OpenUtau.Core.Instruments {
             instruments.Add(instrument);
         }
 
+        private sealed class Vst3AttributeResult {
+            public bool IsInstrument { get; init; }
+            public bool CanLoad { get; init; }
+            public string Name { get; init; } = string.Empty;
+            public string Vendor { get; init; } = string.Empty;
+            public string Category { get; init; } = string.Empty;
+            public string SubCategories { get; init; } = string.Empty;
+            public string Error { get; init; } = string.Empty;
+        }
+
+        // Technical VST3 attribute probes (class category via the VST3 factory) for
+        // bundles that ship no moduleinfo. Results are cached per path+stamp; probes
+        // run in parallel and scanning waits at most ProbeTimeoutMs so a plug-in
+        // that hangs while loading can never stall the instrument list.
+        private const int Vst3ProbeTimeoutMs = 1500;
+        private static readonly ConcurrentDictionary<string, Vst3AttributeResult> vst3AttributeCache =
+            new ConcurrentDictionary<string, Vst3AttributeResult>(StringComparer.OrdinalIgnoreCase);
+        private static readonly ConcurrentDictionary<string, Task<Vst3AttributeResult>> vst3AttributeTasks =
+            new ConcurrentDictionary<string, Task<Vst3AttributeResult>>(StringComparer.OrdinalIgnoreCase);
+
+        private static string Vst3Stamp(string fullPath) {
+            try {
+                if (File.Exists(fullPath)) {
+                    var fi = new FileInfo(fullPath);
+                    return $"{fullPath}|{fi.Length}|{fi.LastWriteTimeUtc.Ticks}";
+                }
+                if (Directory.Exists(fullPath)) {
+                    var di = new DirectoryInfo(fullPath);
+                    return $"{fullPath}|{di.LastWriteTimeUtc.Ticks}";
+                }
+            } catch {
+            }
+            return fullPath;
+        }
+
+        private static Vst3AttributeResult ProbeVst3Attributes(string fullPath) {
+            try {
+                var info = new Vst3PluginInfo(fullPath);
+                // PluginType is the VST3 factory class type: VstInstrument vs
+                // VstEffect / VstUnknown / VstCrashedLoad. This is a technical
+                // classification, not a name heuristic.
+                bool instrument = info.PluginType == StructsAndEnums.VstType.VstInstrument;
+                // A positively classified instrument must also report a loadable
+                // factory and not be an Fx-only class.
+                bool fxOnly = !string.IsNullOrEmpty(info.SubCategories)
+                    && info.SubCategories.IndexOf("Fx", StringComparison.OrdinalIgnoreCase) >= 0
+                    && info.SubCategories.IndexOf("Instrument", StringComparison.OrdinalIgnoreCase) < 0;
+                return new Vst3AttributeResult {
+                    IsInstrument = instrument && info.CanLoadVst && !fxOnly,
+                    CanLoad = info.CanLoadVst,
+                    Name = info.Name ?? string.Empty,
+                    Vendor = info.Vendor ?? string.Empty,
+                    Category = info.Category ?? string.Empty,
+                    SubCategories = info.SubCategories ?? string.Empty,
+                };
+            } catch (Exception e) {
+                return new Vst3AttributeResult { Error = e.Message };
+            }
+        }
+
+        private void AddVst3Instrument(string fullPath, bool system, string relative, Vst3BundleInfo info,
+                string? probeName = null, string? probeVendor = null) {
+            string name = !string.IsNullOrWhiteSpace(info.Name)
+                ? info.Name
+                : (!string.IsNullOrWhiteSpace(probeName) ? probeName! : System.IO.Path.GetFileNameWithoutExtension(fullPath));
+            string author = !string.IsNullOrWhiteSpace(info.Vendor) && info.Vendor != "Third-party"
+                ? info.Vendor
+                : (!string.IsNullOrWhiteSpace(probeVendor) ? probeVendor! : "Third-party");
+            Add(new UInstrument {
+                Id = system ? "vst3sys:" + SystemKey(fullPath) : "vst3:" + relative,
+                IsSystemDetected = system,
+                Name = name,
+                Category = "VST3 Instrument",
+                SourceType = InstrumentSourceType.VST3,
+                IsPlayable = true,
+                StatusDetail = string.Empty,
+                Description = system
+                    ? "VST3 instrument auto-detected on this PC (standard system VST3 folder) and hosted in-process. It stays in its original folder and is not copied into OpenDaw's Instruments folder. Notes, velocity, initial tuning and native parameters are sent to the plug-in."
+                    : "VST3 instrument installed in the OpenDaw Instruments folder and hosted in-process by OpenDaw. Notes, velocity, initial tuning and native parameters are sent to the plug-in.",
+                Author = author,
+                Path = fullPath,
+            });
+        }
+
+        /// <summary>
+        /// Lists only real instrument sources. VST3 effects/unsupported classes are
+        /// identified by moduleinfo Sub Categories when present, otherwise by a
+        /// VST3 factory class probe (PluginType + Fx-only check, with a hard timeout);
+        /// VST2 effects are identified by their category metadata. Effects, ARA-only
+        /// helpers and unloadable modules are not added to the instrument picker.
+        /// </summary>
         private void ScanVst3() {
             var root = PathManager.Inst.InstrumentsPath;
+            var pending = new List<(string FullPath, bool System, string Relative, Vst3BundleInfo Info)>();
             foreach (var dir in Vst3SearchPaths) {
                 if (!Directory.Exists(dir)) {
                     continue;
@@ -272,44 +367,62 @@ namespace OpenUtau.Core.Instruments {
                             relative = fullPath.ToLowerInvariant();
                         }
                         var info = Vst3BundleInspector.Inspect(fullPath);
-                        bool playable = string.IsNullOrEmpty(info.Error) && (!info.HasModuleInfo || info.IsInstrument);
-                        string statusDetail = string.Empty;
-                        string category;
-                        string description;
                         if (!string.IsNullOrEmpty(info.Error)) {
-                            category = "VST3 plug-in";
-                            statusDetail = "unavailable";
-                            description = system
-                                ? $"VST3 bundle auto-detected on this PC could not be prepared: {info.Error}"
-                                : $"VST3 bundle in the Instruments folder could not be prepared: {info.Error}";
-                        } else if (info.HasModuleInfo && !info.IsInstrument) {
-                            category = "VST3 Effect";
-                            statusDetail = "not an instrument";
-                            description = "This VST3 plug-in is an audio effect, not an instrument; instrument tracks can only host VST3 instruments.";
-                        } else {
-                            category = "VST3 Instrument";
-                            description = system
-                                ? "VST3 instrument auto-detected on this PC (standard system VST3 folder) and hosted in-process. It stays in its original folder and is not copied into OpenDaw's Instruments folder. Notes, velocity, initial tuning and native parameters are sent to the plug-in."
-                                : "VST3 instrument installed in the OpenDaw Instruments folder and hosted in-process by OpenDaw. Notes, velocity, initial tuning and native parameters are sent to the plug-in.";
+                            string message = (system ? "VST3 system bundle " : "VST3 bundle ") + fullPath + ": " + info.Error;
+                            scanErrors.Add(message);
+                            Log.Warning("Skipping VST3 entry {Path}: {Error}", fullPath, info.Error);
+                            continue;
                         }
-                        Add(new UInstrument {
-                            Id = system ? "vst3sys:" + SystemKey(fullPath) : "vst3:" + relative,
-                            IsSystemDetected = system,
-                            Name = string.IsNullOrWhiteSpace(info.Name) ? System.IO.Path.GetFileNameWithoutExtension(fullPath) : info.Name,
-                            Category = category,
-                            SourceType = InstrumentSourceType.VST3,
-                            IsPlayable = playable,
-                            StatusDetail = statusDetail,
-                            Description = description,
-                            Author = string.IsNullOrWhiteSpace(info.Vendor) ? "Third-party" : info.Vendor,
-                            Path = fullPath,
-                        });
+                        if (info.HasModuleInfo) {
+                            // moduleinfo Sub Categories are authoritative: only keep
+                            // entries whose audio class is an Instrument/Synth.
+                            if (!info.IsInstrument) {
+                                continue;
+                            }
+                            AddVst3Instrument(fullPath, system, relative, info);
+                        } else {
+                            pending.Add((fullPath, system, relative, info));
+                        }
                     }
                 } catch (Exception e) {
                     var message = $"VST3 scan failed in {dir}: {e.Message}";
                     scanErrors.Add(message);
                     Log.Warning(e, "VST3 scan failed in {Dir}", dir);
                 }
+            }
+            if (pending.Count == 0) {
+                return;
+            }
+            // Probe bundles without moduleinfo in parallel, bounded by a timeout.
+            var tasks = new Dictionary<string, Task<Vst3AttributeResult>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var item in pending) {
+                string key = Vst3Stamp(item.FullPath);
+                if (vst3AttributeCache.TryGetValue(key, out var cached)) {
+                    tasks[item.FullPath] = Task.FromResult(cached);
+                } else {
+                    tasks[item.FullPath] = vst3AttributeTasks.GetOrAdd(key, k => Task.Run(() => {
+                        var result = ProbeVst3Attributes(item.FullPath);
+                        vst3AttributeCache[k] = result;
+                        vst3AttributeTasks.TryRemove(k, out _);
+                        return result;
+                    }));
+                }
+            }
+            try {
+                Task.WhenAll(tasks.Values).Wait(Vst3ProbeTimeoutMs);
+            } catch {
+                // Probe exceptions are captured in the result; timeouts are skipped.
+            }
+            foreach (var item in pending) {
+                if (!tasks.TryGetValue(item.FullPath, out var task) || !task.IsCompletedSuccessfully) {
+                    Log.Warning("Skipping VST3 entry {Path}: attribute probe did not complete within {Ms} ms", item.FullPath, Vst3ProbeTimeoutMs);
+                    continue;
+                }
+                var result = task.Result;
+                if (!result.IsInstrument) {
+                    continue;
+                }
+                AddVst3Instrument(item.FullPath, item.System, item.Relative, item.Info, result.Name, result.Vendor);
             }
         }
 
@@ -323,29 +436,30 @@ namespace OpenUtau.Core.Instruments {
                         string fullPath = System.IO.Path.GetFullPath(path);
                         bool system = IsSystemPath(fullPath);
                         var info = Vst2BundleInspector.Inspect(path);
-                        if (!info.IsOk && string.IsNullOrWhiteSpace(info.Name)) {
+                        if (!info.IsOk) {
+                            string message = (system ? "VST2 system module " : "VST2 module ") + fullPath + ": " + info.Error;
+                            scanErrors.Add(message);
+                            Log.Warning("Skipping VST2 entry {Path}: {Error}", fullPath, info.Error);
                             continue;
                         }
-                        bool playable = info.IsOk && info.IsInstrument;
+                        if (!info.IsInstrument) {
+                            // VST2 category metadata says effect/other: keep it out of
+                            // the instrument picker entirely.
+                            continue;
+                        }
                         Add(new UInstrument {
                             Id = system
                                 ? "vst2sys:" + SystemKey(fullPath)
                                 : "vst2:" + System.IO.Path.GetRelativePath(PathManager.Inst.InstrumentsPath, path).Replace('\\', '/').ToLowerInvariant(),
                             IsSystemDetected = system,
                             Name = string.IsNullOrWhiteSpace(info.Name) ? System.IO.Path.GetFileNameWithoutExtension(path) : info.Name,
-                            Category = info.IsInstrument ? "VST2 Instrument" : "VST2 plug-in",
+                            Category = "VST2 Instrument",
                             SourceType = InstrumentSourceType.VST,
-                            IsPlayable = playable,
-                            StatusDetail = !info.IsOk ? "unavailable" : (!info.IsInstrument ? "not an instrument" : string.Empty),
-                            Description = playable
-                                ? (system
-                                    ? "VST2 instrument auto-detected on this PC (standard system VST folder) and hosted in-process. It stays in its original folder and is not copied into OpenDaw's Instruments folder. Notes, velocity and native parameters are sent; DYN shapes the stereo output."
-                                    : "VST2 instrument installed in the OpenDaw Instruments/VST folder and hosted in-process. Notes, velocity and native parameters are sent; DYN shapes the stereo output.")
-                                : (!info.IsOk
-                                    ? (system
-                                        ? $"VST2 module auto-detected on this PC could not be prepared: {info.Error}"
-                                        : $"VST2 module in Instruments/VST could not be prepared: {info.Error}")
-                                    : "This VST2 plug-in is an audio effect, not an instrument; instrument tracks can only host VST2 instruments. A 64-bit VST2 DLL is required."),
+                            IsPlayable = true,
+                            StatusDetail = string.Empty,
+                            Description = system
+                                ? "VST2 instrument auto-detected on this PC (standard system VST folder) and hosted in-process. It stays in its original folder and is not copied into OpenDaw's Instruments folder. Notes, velocity and native parameters are sent; DYN shapes the stereo output."
+                                : "VST2 instrument installed in the OpenDaw Instruments/VST folder and hosted in-process. Notes, velocity and native parameters are sent; DYN shapes the stereo output.",
                             Author = string.IsNullOrWhiteSpace(info.Vendor) ? "Third-party" : info.Vendor,
                             Path = fullPath,
                         });

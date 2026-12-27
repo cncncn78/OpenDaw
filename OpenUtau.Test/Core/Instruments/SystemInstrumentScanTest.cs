@@ -97,6 +97,48 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
+        static string MakeFakeVst3(string root, string stem, bool instrument) {
+            string bundle = Path.Combine(root, stem + ".vst3");
+            string res = Path.Combine(bundle, "Contents", "Resources");
+            string bin = Path.Combine(bundle, "Contents", "x86_64-win");
+            Directory.CreateDirectory(res);
+            Directory.CreateDirectory(bin);
+            File.WriteAllText(Path.Combine(bin, stem + ".vst3"), "not a real binary; classification uses moduleinfo");
+            string subs = instrument ? "\"Instrument\", \"Synth\"" : "\"Fx\", \"Pitch Shift\"";
+            File.WriteAllText(Path.Combine(res, "moduleinfo.json"),
+                "{\"Name\": \"" + stem + "\", \"Factory Info\": {\"Vendor\": \"Test Vendor\"}, \"Classes\": [{\"Category\": \"Audio Module Class\", \"Name\": \"" + stem + "\", \"Sub Categories\": [" + subs + "]}]}");
+            return bundle;
+        }
+
+        [Fact]
+        public void FakeVst3EffectsAreFilteredOutButInstrumentsRemain() {
+            var root = Path.Combine(Path.GetTempPath(), "opendaw-vstfilter-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try {
+                string instBundle = MakeFakeVst3(root, "FakeInstrument", instrument: true);
+                string fxBundle = MakeFakeVst3(root, "FakeEffect", instrument: false);
+                var instInfo = Vst3BundleInspector.Inspect(instBundle);
+                Assert.True(instInfo.HasModuleInfo);
+                Assert.True(instInfo.IsInstrument);
+                var fxInfo = Vst3BundleInspector.Inspect(fxBundle);
+                Assert.True(fxInfo.HasModuleInfo);
+                Assert.False(fxInfo.IsInstrument);
+
+                var manager = new InstrumentManager(new[] { root }, scanSystemInstruments: true,
+                    includeStandardSystemRoots: false);
+                Assert.Contains(manager.Instruments, i => i.IsSystemDetected && i.Name == "FakeInstrument"
+                    && i.SourceType == InstrumentSourceType.VST3 && i.Category == "VST3 Instrument");
+                Assert.DoesNotContain(manager.Instruments, i => i.Name == "FakeEffect");
+                Assert.DoesNotContain(manager.Instruments, i => i.Category.Contains("Effect", StringComparison.OrdinalIgnoreCase));
+                Assert.DoesNotContain(manager.Instruments, i => !i.IsPlayable && i.SourceType != InstrumentSourceType.Builtin);
+            } finally {
+                try {
+                    Directory.Delete(root, true);
+                } catch {
+                }
+            }
+        }
+
         [Fact]
         public void StandardRootsCoverCommonWindowsLocations() {
             var vst3 = InstrumentManager.StandardVst3Roots().ToList();
