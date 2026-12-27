@@ -1360,6 +1360,34 @@ namespace OpenUtau.App.Views {
                             PartSplitCommand = PartSplitCommand
                         };
                         if (hitPartControl.part is UVoicePart voicePart) {
+                            var copyTargets = DocManager.Inst.Project.parts
+                                .OfType<UVoicePart>()
+                                .Where(p => !ReferenceEquals(p, voicePart))
+                                .OrderBy(p => p.trackNo)
+                                .ThenBy(p => p.position)
+                                .ToList();
+                            if (voicePart.notes.Count == 0) {
+                                menuArgs.PartCopyNotesMenuItems = new[] {
+                                    new MenuItemViewModel {
+                                        Header = ThemeManager.GetString("context.part.nocopynotes"),
+                                        IsEnabled = false,
+                                    },
+                                };
+                            } else if (copyTargets.Count == 0) {
+                                menuArgs.PartCopyNotesMenuItems = new[] {
+                                    new MenuItemViewModel {
+                                        Header = ThemeManager.GetString("context.part.nocopytarget"),
+                                        IsEnabled = false,
+                                    },
+                                };
+                            } else {
+                                menuArgs.PartCopyNotesMenuItems = copyTargets
+                                    .Select(target => new MenuItemViewModel {
+                                        Header = CopyTargetLabel(target),
+                                        Command = ReactiveCommand.Create(() => CopyPartNotes(voicePart, target)),
+                                    })
+                                    .ToList();
+                            }
                             menuArgs.PartApplyPitchMenuItems = DocManager.Inst.Project.parts
                                 .OfType<UWavePart>()
                                 .OrderBy(p => p.trackNo)
@@ -1539,6 +1567,36 @@ namespace OpenUtau.App.Views {
             } else {
                 args.Cancel = true;
             }
+        }
+
+        string CopyTargetLabel(UVoicePart target) {
+            var project = DocManager.Inst.Project;
+            string trackName = target.trackNo >= 0 && target.trackNo < project.tracks.Count
+                ? project.tracks[target.trackNo].TrackName
+                : $"Track {target.trackNo + 1}";
+            double ms = project.timeAxis.TickPosToMsPos(target.position);
+            string time = TimeSpan.FromMilliseconds(Math.Max(0, ms)).ToString(@"mm\:ss");
+            return $"{trackName} - {target.DisplayName} @ {time}";
+        }
+
+        void CopyPartNotes(UVoicePart source, UVoicePart target) {
+            if (ReferenceEquals(source, target) || source.notes.Count == 0) {
+                return;
+            }
+            var project = DocManager.Inst.Project;
+            if (!project.parts.Contains(target)) {
+                return;
+            }
+            DocManager.Inst.StartUndoGroup("command.part.copynotes");
+            try {
+                DocManager.Inst.ExecuteCmd(new CopyNotesToPartCommand(project, source, target));
+            } finally {
+                DocManager.Inst.EndUndoGroup();
+            }
+            // Show where the notes landed: select the target part and keep the
+            // source part + its notes untouched.
+            viewModel.TracksViewModel.DeselectParts();
+            viewModel.TracksViewModel.SelectPart(target);
         }
 
         async Task ApplyPitchFrom(UVoicePart target, UWavePart source) {

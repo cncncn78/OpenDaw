@@ -25,6 +25,8 @@ namespace OpenUtau.App.ViewModels {
         public ReactiveCommand<UPart, RxVoid>? PartTranscribeCommand { get; set; }
         public ReactiveCommand<UPart, RxVoid>? PartMergeCommand { get; set; }
         public ReactiveCommand<UPart, RxVoid>? PartSplitCommand { get; set; }
+        /// <summary>Target parts for the "copy all notes to another part" submenu.</summary>
+        public IEnumerable<MenuItemViewModel> PartCopyNotesMenuItems { get; set; } = new List<MenuItemViewModel>();
         public IEnumerable<MenuItemViewModel> PartApplyPitchMenuItems { get; set; } = new List<MenuItemViewModel>();
     }
 

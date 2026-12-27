@@ -472,6 +472,10 @@
                           IsVisible="{Binding IsVoicePart}"
                           Command="{Binding PartSplitCommand}"
                           CommandParameter="{Binding Part}"/>
+                <MenuItem Header="{DynamicResource context.part.copynotes}"
+                          IsVisible="{Binding IsVoicePart}"
+                          ItemsSource="{Binding PartCopyNotesMenuItems}"
+                          Classes="MenuItemWithSubMenu"/>
                 <MenuItem Header="{DynamicResource context.part.applypitch}"
                           IsVisible="{Binding IsVoicePart}"
                           ItemsSource="{Binding PartApplyPitchMenuItems}"

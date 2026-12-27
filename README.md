@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出，以及音块 pitch 与 PITD 曲线两种音高编辑。
 
-**版本**：OpenDaw 1.6.2（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.6.3（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.6.2)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.6.3)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -40,6 +40,7 @@
 - **乐器参数（1.5.0）**：Instrument 属性对话框新增 **Instrument parameters** 面板。VST3/VST2 的原生参数（从插件枚举，跳过 hidden / read-only / program-change / bypass）以 0..1 滑杆显示，可逐个调整、Reset parameters；只把非默认值保存到工程的 `instrument_params`，渲染前按参数 id 调用 `SetParameterNormalized` / `SetParameter`，并计入乐器渲染缓存 hash（改参数只重渲染对应 part）。切换乐器会清空旧参数，撤销可恢复。内置合成器参数仍是 Flags 滑杆 + 表情/曲线；SF2 目前固定 bank 0 / program 0，没有连续参数。
 - **参数自动化包络（1.6.1）**：Instrument 属性对话框 → **Edit automation...** 打开 **Instrument parameter automation** 编辑器。对 VST3/VST2 的任意原生参数：左键空白处添加包络点、拖动移动、右键点删除、`Clear lane` 清空当前参数；X 轴为工程时间（tick，网格按拍/小节，自动吸附到 1/4 拍），Y 轴为 0..1 归一化值。点之间线性插值，首尾值向外保持；没有点的 lane 使用静态参数值/插件默认值。OK 以一次可撤销命令写入轨道的 `instrument_automation`（只保存非空 lane，明文 YAML `.odp`），并触发重渲染；渲染时在 256 采样块边界（约 5.8 ms）应用自动化值，因此自动化同样计入渲染缓存 hash。切换乐器会清空旧乐器的自动化，撤销可恢复。内置合成器（Flags/曲线）和 SF2（固定 bank 0/program 0）没有原生 VST 参数，自动化对话框会提示不可用；当前为块级分辨率，不是采样级自动化。
 - **Ample Sound 和弦兼容（1.6.2）**：Ample Sound 吉他/贝斯插件（AGML、Ample Guitar M Lite 等，VST3 与 VST2）的 `Auto Legato` 参数默认值为 0.5；该默认值会让堆叠和弦只响一个音（本机实测三音和弦 `[55,59,62]` 与单音之和的相关度仅 ~0.88，中高音被吞），并额外增加和弦的 legato 处理开销。OpenDaw 现在对 Ample Sound 插件默认把 `Auto Legato` 置 0：Instrument parameters 中显示默认 0，状态栏会说明；渲染前若用户没有显式保存该参数也会自动关闭。用户显式设置/自动化 `Auto Legato` 时以用户值为准（设回 0.5 会恢复插件原行为，也可能重新出现只响一个音）。实测修复后三音和弦与单音之和相关度 VST2 0.878→0.960、VST3 AGML 0.885→0.956；420 音符三音和弦整段渲染从 11.9s 降到约 10.5s（单音整段约 10.6s）。注意：采样类插件整段渲染本身仍需数秒；内置合成器仍近乎即时。
+- **分片间一键复制音符（1.6.3）**：在时间线/轨道区**右键一个分片** → **复制音符到分片...** 子菜单 → 选择目标分片（列出项目中其他所有分片，显示轨名、分片名与起始时间）。一键把源分片内的全部音符**深拷贝**到目标分片：源分片和源音符保留，目标分片已有音符保留；目标分片不够长时自动延长到能容纳副本；复制内容包括位置/时值/音高/歌词/tuning、pitch 点与颤音、音符表情、音素覆盖/索引；**不复制**分片级曲线、遮罩曲线或自动化包络；一次撤销会移除副本并恢复目标分片原时长；完成后选择自动切到目标分片。源分片没有音符或没有其他分片时子菜单给出禁用提示。
 - **乐器轨隐藏并禁止** 人声用的批量工具：`自动连奏`、`修复重叠音符`、`将手绘音高转换为锚点音高`（Bake Pitch）；这三项在人声轨保留。
 - **乐器轨不再自动避让/缩短已有音符**（1.4.2）：在已有音符上画新音符不会缩短旧音符；拖动边缘进入相邻音符也不会自动裁剪/移动邻居。乐器轨可自由叠和弦与重叠音符；人声轨保留原来的单声部自动避让行为。
 - 边界：无插件内嵌编辑器、预设浏览器；参数自动化仅支持 VST3/VST2 原生参数（1.6.1，块级 ~6 ms，非采样级；内置合成器/SF2 无原生参数自动化）；VST2 仅 64 位且 shell 模块只列第一个；SF2 固定 bank 0 / program 0（打击乐 SF2 播放默认鼓组，暂无鼓组切换）；VST 音源不响应 PITD / 音块 pitch points / 颤音 / flags；进程内托管，仅安装可信插件。
@@ -76,7 +77,7 @@
 
 ## 使用
 
-1. 解压 `OpenDaw-1.6.2-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.6.3-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
@@ -113,7 +114,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.6.2-win-x64.zip`、`OpenDaw-1.6.2-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.6.3-win-x64.zip`、`OpenDaw-1.6.3-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---
