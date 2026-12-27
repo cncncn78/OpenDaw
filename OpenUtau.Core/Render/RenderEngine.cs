@@ -131,9 +131,17 @@ namespace OpenUtau.Core.Render {
             var newCancellation = new CancellationTokenSource();
             var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
             if (oldCancellation != null) {
+                // Only cancel the previous pass; do NOT Dispose it. Its render
+                // task may still be running and reading the token (for example
+                // RenderInstruments below), and disposing it here races with
+                // that pass and throws ObjectDisposedException. The CTS has no
+                // timer/wait handle, so letting GC collect it is safe.
                 oldCancellation.Cancel();
-                oldCancellation.Dispose();
             }
+            // Capture the token on the calling thread so the background task
+            // never has to read .Token from a source that a later pass has
+            // already superseded.
+            var cancellationToken = newCancellation.Token;
             double startMs = project.timeAxis.TickPosToMsPos(startTick);
             double endMs = endTick == -1 ? double.PositiveInfinity : project.timeAxis.TickPosToMsPos(endTick);
             var faders = new List<Fader>();
@@ -209,7 +217,7 @@ namespace OpenUtau.Core.Render {
             }
             var task = Task.Run(() => {
                 RenderRequests(requests, newCancellation, playing: !wait, planner);
-                RenderInstruments(instrumentRequests, newCancellation.Token, planner);
+                RenderInstruments(instrumentRequests, cancellationToken, planner);
             });
             task.ContinueWith(task => {
                 if (task.IsFaulted && !wait) {
@@ -246,9 +254,11 @@ namespace OpenUtau.Core.Render {
             var newCancellation = new CancellationTokenSource();
             var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
             if (oldCancellation != null) {
+                // See RenderMixdown: cancel only, never dispose while the
+                // superseded pass may still be reading its token.
                 oldCancellation.Cancel();
-                oldCancellation.Dispose();
             }
+            var cancellationToken = newCancellation.Token;
             var trackMixes = new List<SlotMixSource>();
             var requests = PrepareRequests();
             var instrumentRequests = PrepareInstrumentRequests();
@@ -295,7 +305,7 @@ namespace OpenUtau.Core.Render {
                     planner.RegisterWavePcm(wave, trim.offsetMs, trim.estimatedLengthMs, trim.channels, trim.pcm);
                 }
                 RenderRequests(trackRequests, newCancellation, false, planner);
-                RenderInstruments(trackInstruments, newCancellation.Token, planner);
+                RenderInstruments(trackInstruments, cancellationToken, planner);
                 trackMixes.Add(planner.GetTrackSource(t));
             }
             return trackMixes;
@@ -306,18 +316,20 @@ namespace OpenUtau.Core.Render {
             var newCancellation = new CancellationTokenSource();
             var oldCancellation = Interlocked.Exchange(ref cancellation, newCancellation);
             if (oldCancellation != null) {
+                // See RenderMixdown: cancel only, never dispose while the
+                // superseded pre-render task may still be reading its token.
                 oldCancellation.Cancel();
-                oldCancellation.Dispose();
             }
+            var cancellationToken = newCancellation.Token;
             Task.Run(() => {
                 try {
                     Thread.Sleep(200);
-                    if (newCancellation.Token.IsCancellationRequested) {
+                    if (cancellationToken.IsCancellationRequested) {
                         return;
                     }
                     // Instrument parts are quick to synthesize; refreshing them
                     // first also makes their waveform appear while vocals render.
-                    RenderInstruments(PrepareInstrumentRequests(), newCancellation.Token, planner);
+                    RenderInstruments(PrepareInstrumentRequests(), cancellationToken, planner);
                     RenderRequests(PrepareRequests(), newCancellation, false, planner);
                 } catch (Exception e) {
                     if (!newCancellation.IsCancellationRequested) {
