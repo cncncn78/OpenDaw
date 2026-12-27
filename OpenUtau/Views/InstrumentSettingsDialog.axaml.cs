@@ -32,6 +32,11 @@ namespace OpenUtau.App.Views {
             viewModel.ResetParameters();
         }
 
+        async void EditAutomationClicked(object? sender, RoutedEventArgs e) {
+            var dialog = new InstrumentAutomationDialog(viewModel.Track);
+            await dialog.ShowDialog(this);
+        }
+
         void OpenFolderClicked(object? sender, RoutedEventArgs e) {
             viewModel.OpenInstrumentsFolder();
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -123,6 +124,12 @@ namespace OpenUtau.Core.Instruments {
             var vst3Pick = vst3Params.Parameters.FirstOrDefault(p => p.StepCount == 0 && p.IsAutomatable)
                 ?? vst3Params.Parameters[0];
             track.InstrumentParams[vst3Pick.Id] = vst3Pick.DefaultValue > 0.5 ? 0.2 : 0.8;
+            // Automation overrides the static value at block boundaries; rendering
+            // must apply the envelope and stay non-silent.
+            track.InstrumentAutomation[vst3Pick.Id] = new List<UAutomationPoint> {
+                new UAutomationPoint { position = 0, value = 0.25 },
+                new UAutomationPoint { position = 960, value = 0.75 },
+            };
             var part = new UVoicePart { trackNo = 2, position = 0, Duration = 1920, name = "Dexed" };
             part.notes.Add(project.CreateNote(60, 0, 960));
             part.notes.Add(project.CreateNote(64, 0, 960));
@@ -232,6 +239,10 @@ namespace OpenUtau.Core.Instruments {
             var vst2Pick = vst2Params.Parameters.FirstOrDefault(p => p.StepCount == 0)
                 ?? vst2Params.Parameters[0];
             track.InstrumentParams[vst2Pick.Id] = vst2Pick.DefaultValue > 0.5 ? 0.2 : 0.8;
+            track.InstrumentAutomation[vst2Pick.Id] = new List<UAutomationPoint> {
+                new UAutomationPoint { position = 0, value = 0.25 },
+                new UAutomationPoint { position = 960, value = 0.75 },
+            };
             var part = new UVoicePart { trackNo = 2, position = 0, Duration = 1920, name = "VST2 Dexed" };
             part.notes.Add(project.CreateNote(60, 0, 960));
             part.notes.Add(project.CreateNote(64, 0, 960));

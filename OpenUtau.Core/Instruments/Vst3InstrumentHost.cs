@@ -280,7 +280,7 @@ namespace OpenUtau.Core.Instruments {
         /// in <paramref name="pcm"/>; <paramref name="frames"/> counts frames (not
         /// interleaved values).
         /// </summary>
-        public bool Render(UProject project, UVoicePart part, UInstrument instrument, out float[] pcm, out int frames, out double offsetMs) {
+        public bool Render(UProject project, UVoicePart part, UInstrument instrument, out float[] pcm, out int frames, out double offsetMs, IReadOnlyDictionary<string, List<UAutomationPoint>>? automation = null) {
             pcm = Array.Empty<float>();
             frames = 0;
             offsetMs = 0;
@@ -351,9 +351,14 @@ namespace OpenUtau.Core.Instruments {
                 Log.Warning("VST3 {Name} uses a non-float32 processing mode; hosting it is not supported.", Name);
                 return false;
             }
+            var automationLanes = InstrumentAutomation.BuildLanes(automation);
             int eventIndex = 0;
             for (int blockStart = 0; blockStart < totalFrames; blockStart += BlockSize) {
                 int blockFrames = Math.Min(BlockSize, totalFrames - blockStart);
+                if (automationLanes.Count > 0) {
+                    int autoTick = project.timeAxis.MsPosToTickPos(offsetMs + blockStart * 1000.0 / SampleRate);
+                    InstrumentAutomation.ApplyAt(automationLanes, autoTick, (id, value) => plugin.SetParameterNormalized(id, value));
+                }
                 while (eventIndex < events.Count && events[eventIndex].sample < blockStart + blockFrames) {
                     var (sample, ev) = events[eventIndex];
                     ev.sampleOffset = sample - blockStart;
@@ -591,7 +596,7 @@ namespace OpenUtau.Core.Instruments {
                 }
                 try {
                     host.SetParameters(track.InstrumentParams);
-                    if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs)) {
+                    if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs, track.InstrumentAutomation)) {
                         return false;
                     }
                     audio = new InstrumentPartAudio {

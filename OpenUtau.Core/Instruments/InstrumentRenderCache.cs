@@ -84,6 +84,21 @@ namespace OpenUtau.Core.Instruments {
                 }
             }
             sb.Append('\n');
+            // Automation envelopes: any point change invalidates the cached PCM.
+            sb.Append("automation:");
+            if (track.InstrumentAutomation != null) {
+                foreach (var lane in track.InstrumentAutomation.OrderBy(k => k.Key, StringComparer.Ordinal)) {
+                    if (lane.Value == null || lane.Value.Count == 0) {
+                        continue;
+                    }
+                    sb.Append(lane.Key).Append('[');
+                    foreach (var point in lane.Value.OrderBy(p => p.position)) {
+                        sb.Append(point.position).Append(':').Append(point.value.ToString("R")).Append(',');
+                    }
+                    sb.Append("];");
+                }
+            }
+            sb.Append('\n');
 
             // Source file identity: replacing a plug-in/SF2 on disk with the same id
             // must invalidate the cache. (Built-in synths have no source file.)

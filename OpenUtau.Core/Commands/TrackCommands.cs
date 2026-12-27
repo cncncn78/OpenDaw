@@ -174,13 +174,16 @@ namespace OpenUtau.Core {
         readonly string oldInstrumentId;
         readonly Dictionary<string, double> oldParams;
         readonly Dictionary<string, double> newParams;
+        readonly Dictionary<string, List<UAutomationPoint>> oldAutomation;
+        readonly Dictionary<string, List<UAutomationPoint>> newAutomation;
         /// <summary>
-        /// Switches the instrument source. Native parameter values belong to the
-        /// previous instrument, so they are cleared (or replaced with
-        /// <paramref name="newParams"/> when supplied) and restored on undo.
+        /// Switches the instrument source. Native parameter values and automation
+        /// envelopes belong to the previous instrument, so they are cleared (or
+        /// replaced with newParams/newAutomation when supplied) and restored on undo.
         /// </summary>
         public TrackChangeInstrumentCommand(UProject project, UTrack track, string newInstrumentId,
-                IReadOnlyDictionary<string, double>? newParams = null) {
+                IReadOnlyDictionary<string, double>? newParams = null,
+                IReadOnlyDictionary<string, List<UAutomationPoint>>? newAutomation = null) {
             this.project = project;
             this.track = track;
             this.newInstrumentId = newInstrumentId ?? string.Empty;
@@ -191,15 +194,19 @@ namespace OpenUtau.Core {
             this.newParams = newParams == null
                 ? new Dictionary<string, double>()
                 : new Dictionary<string, double>(newParams);
+            this.oldAutomation = InstrumentAutomation.Clone(track.InstrumentAutomation);
+            this.newAutomation = InstrumentAutomation.Clone(newAutomation);
         }
         public override string ToString() => "Change instrument";
         public override void Execute() {
             track.InstrumentId = newInstrumentId;
             track.InstrumentParams = new Dictionary<string, double>(newParams);
+            track.InstrumentAutomation = InstrumentAutomation.Clone(newAutomation);
         }
         public override void Unexecute() {
             track.InstrumentId = oldInstrumentId;
             track.InstrumentParams = new Dictionary<string, double>(oldParams);
+            track.InstrumentAutomation = InstrumentAutomation.Clone(oldAutomation);
         }
     }
 
@@ -218,6 +225,22 @@ namespace OpenUtau.Core {
         public override string ToString() => "Change instrument parameters";
         public override void Execute() => track.InstrumentParams = new Dictionary<string, double>(newParams);
         public override void Unexecute() => track.InstrumentParams = new Dictionary<string, double>(oldParams);
+    }
+
+    /// <summary>Replaces the native parameter automation envelopes of an instrument track.</summary>
+    public class TrackChangeInstrumentAutomationCommand : TrackCommand {
+        readonly Dictionary<string, List<UAutomationPoint>> newAutomation;
+        readonly Dictionary<string, List<UAutomationPoint>> oldAutomation;
+        public TrackChangeInstrumentAutomationCommand(UProject project, UTrack track,
+                IReadOnlyDictionary<string, List<UAutomationPoint>> newAutomation) {
+            this.project = project;
+            this.track = track;
+            this.newAutomation = InstrumentAutomation.Clone(newAutomation);
+            this.oldAutomation = InstrumentAutomation.Clone(track.InstrumentAutomation);
+        }
+        public override string ToString() => "Change instrument automation";
+        public override void Execute() => track.InstrumentAutomation = InstrumentAutomation.Clone(newAutomation);
+        public override void Unexecute() => track.InstrumentAutomation = InstrumentAutomation.Clone(oldAutomation);
     }
 
     /// <summary>Changes the UTAU-style flag string of an instrument track.</summary>

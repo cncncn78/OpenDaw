@@ -116,6 +116,12 @@ namespace OpenUtau.Core.Ustx {
         /// Built-in synths use Flags/curves; SF2 has no continuous parameters yet.
         /// </summary>
         public Dictionary<string, double> InstrumentParams { get; set; } = new Dictionary<string, double>();
+        /// <summary>
+        /// Native parameter automation envelopes keyed by parameter id (same ids as
+        /// InstrumentParams). Positions are absolute project ticks, values normalized
+        /// 0..1. An empty lane means the parameter uses its static value/default.
+        /// </summary>
+        public Dictionary<string, List<UAutomationPoint>> InstrumentAutomation { get; set; } = new Dictionary<string, List<UAutomationPoint>>();
         [YamlIgnore] public bool IsVocal => TrackType == UTrackType.Vocal;
         [YamlIgnore] public bool IsAudio => TrackType == UTrackType.Audio;
         [YamlIgnore] public bool IsInstrument => TrackType == UTrackType.Instrument;
@@ -337,6 +343,16 @@ namespace OpenUtau.Core.Ustx {
             InstrumentId ??= string.Empty;
             InstrumentFlags ??= string.Empty;
             InstrumentParams ??= new Dictionary<string, double>();
+            InstrumentAutomation ??= new Dictionary<string, List<UAutomationPoint>>();
+            InstrumentAutomation = InstrumentAutomation
+                .Where(kv => !string.IsNullOrWhiteSpace(kv.Key) && kv.Value != null && kv.Value.Count > 0)
+                .ToDictionary(
+                    kv => kv.Key,
+                    kv => kv.Value
+                        .Where(p => p != null)
+                        .Select(p => new UAutomationPoint { position = Math.Max(0, p.position), value = Math.Clamp(p.value, 0.0, 1.0) })
+                        .OrderBy(p => p.position)
+                        .ToList());
             if (Singer != null && Singer.Found && VoiceColorExp != null && VoiceColorExp.options.Length > 0) {
                 VoiceColorNames = VoiceColorExp.options.ToArray();
             } else {
@@ -345,6 +361,8 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public void AfterLoad(UProject project) {
+            InstrumentAutomation ??= new Dictionary<string, List<UAutomationPoint>>();
+            InstrumentParams ??= new Dictionary<string, double>();
             if (Phonemizer == null || !string.IsNullOrEmpty(phonemizer)) {
                 try {
                     var factory = PhonemizerFactory.Get(phonemizer);
