@@ -219,8 +219,11 @@ namespace OpenUtau.Core {
                 }
                 string backup = Path.Join(dir, filename + "-backup" + ext);
                 Log.Information($"Saving backup {backup}.");
-                Format.Ustx.AutoSave(backup, Project);
-                Log.Information($"Saved backup {backup}.");
+                if (!Format.Ustx.AutoSave(backup, Project)) {
+                    string fallback = Path.Combine(PathManager.Inst.BackupsPath, "Untitled-backup.odp");
+                    Log.Warning($"Backup target is not writable; falling back to {fallback}.");
+                    Format.Ustx.AutoSave(fallback, Project);
+                }
             } catch (Exception e) {
                 Log.Error(e, "Save backup failed.");
             }
@@ -252,9 +255,22 @@ namespace OpenUtau.Core {
 
                 string backup = Path.Join(dir, filename + "-autosave" + ext);
                 Log.Information($"Autosave {backup}.");
-                Format.Ustx.AutoSave(backup, Project);
-                Log.Information($"Autosaved {backup}.");
-                autosavedPoint = undoQueue.LastOrDefault();
+                bool saved = Format.Ustx.AutoSave(backup, Project);
+                if (!saved) {
+                    // The project folder is not writable right now (for example
+                    // Windows Security Controlled folder access blocking Desktop/
+                    // Documents). Keep autosave working by writing into the app's
+                    // own Backups folder instead; RecoveryPath points there.
+                    string fallback = Path.Combine(PathManager.Inst.BackupsPath, filename + "-autosave.odp");
+                    Log.Warning($"Autosave target is not writable; falling back to {fallback}.");
+                    saved = Format.Ustx.AutoSave(fallback, Project);
+                }
+                if (saved) {
+                    Log.Information($"Autosaved {(File.Exists(backup) ? backup : Path.Combine(PathManager.Inst.BackupsPath, filename + "-autosave.odp"))}.");
+                    autosavedPoint = undoQueue.LastOrDefault();
+                } else {
+                    Log.Error("Autosave failed in both the project folder and the app Backups folder.");
+                }
             } catch (Exception e) {
                 Log.Error(e, "Autosave failed.");
             }

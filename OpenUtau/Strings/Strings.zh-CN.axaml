@@ -274,6 +274,8 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="errors.failed.render">渲染失败</system:String>
   <system:String x:Key="errors.failed.runeditingmacro">编辑宏失败</system:String>
   <system:String x:Key="errors.failed.save">保存失败</system:String>
+  <system:String x:Key="errors.failed.save.hint">无法写入该位置：可能是 Windows 安全中心“受控文件夹访问/勒索软件防护”或文件夹权限阻止了 OpenDaw。请另存到其他文件夹（例如 D:\OpenDawProjects），或在 Windows 安全中心 → 病毒和威胁防护 → 勒索软件防护 → 通过受控文件夹访问允许应用 中允许 OpenDaw.exe。</system:String>
+  <system:String x:Key="errors.failed.save.copy">已保存一份恢复副本到</system:String>
   <system:String x:Key="errors.failed.savesingerconfig">保存歌手配置文件失败</system:String>
   <system:String x:Key="errors.failed.searchsinger">查找歌手失败</system:String>
   <system:String x:Key="errors.failed.synth.cutoffbeforeoffset">Oto错误: 结束点在开始点之前</system:String>

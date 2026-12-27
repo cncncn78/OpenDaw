@@ -148,9 +148,45 @@ namespace OpenUtau.Core.Format {
                 return true;
             } catch (Exception ex) {
                 Log.Error(ex, $"Failed to save project: {filePath}");
-                var e = new MessageCustomizableException($"Failed to save ustx: {filePath}", $"<translate:errors.failed.save>: {filePath}", ex);
+                // The target folder may be blocked by Windows Security (Controlled
+                // folder access / ransomware protection) or by permissions. Never
+                // lose the work: drop a recovery copy in the app's Backups folder.
+                string? recoveryPath = TrySaveRecoveryCopy(project, filePath);
+                string message = $"<translate:errors.failed.save>: {filePath}\n<translate:errors.failed.save.hint>";
+                if (recoveryPath != null) {
+                    message += $"\n<translate:errors.failed.save.copy>: {recoveryPath}";
+                }
+                var e = new MessageCustomizableException($"Failed to save ustx: {filePath}", message, ex);
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// Saves a copy into the app's own Backups folder after a failed Save, so
+        /// the document is recoverable even when the target folder denies writes.
+        /// </summary>
+        private static string? TrySaveRecoveryCopy(UProject project, string filePath) {
+            try {
+                Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+                string ext = Path.GetExtension(filePath);
+                if (!ext.Equals(".odp", StringComparison.OrdinalIgnoreCase)
+                    && !ext.Equals(".ustx", StringComparison.OrdinalIgnoreCase)) {
+                    ext = ".odp";
+                }
+                string name = Path.GetFileNameWithoutExtension(filePath);
+                if (string.IsNullOrWhiteSpace(name)) {
+                    name = "project";
+                }
+                foreach (char c in Path.GetInvalidFileNameChars()) {
+                    name = name.Replace(c, '_');
+                }
+                string backup = Path.Combine(PathManager.Inst.BackupsPath,
+                    $"{name}-unsaved-{DateTime.Now:yyyyMMdd-HHmmss}{ext}");
+                return AutoSave(backup, project) ? backup : null;
+            } catch (Exception ex) {
+                Log.Error(ex, "Failed to write a recovery copy after a failed save.");
+                return null;
             }
         }
 
@@ -217,7 +253,7 @@ namespace OpenUtau.Core.Format {
             return clone;
         }
 
-        public static void AutoSave(string filePath, UProject project) {
+        public static bool AutoSave(string filePath, UProject project) {
             try {
                 project.ustxVersion = kUstxVersion;
                 project.BeforeSave();
@@ -225,8 +261,10 @@ namespace OpenUtau.Core.Format {
                 project.AfterSave();
                 Preferences.Default.RecoveryPath = filePath;
                 Preferences.Save();
+                return true;
             } catch (Exception ex) {
                 Log.Error(ex, $"Failed to autosave: {filePath}");
+                return false;
             }
         }
 

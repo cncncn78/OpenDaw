@@ -276,6 +276,8 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="errors.failed.render">Failed to render.</system:String>
   <system:String x:Key="errors.failed.runeditingmacro">Failed to run editing macro</system:String>
   <system:String x:Key="errors.failed.save">Failed to save</system:String>
+  <system:String x:Key="errors.failed.save.hint">Could not write this folder. Windows Security (Controlled folder access / ransomware protection) or folder permissions may be blocking OpenDaw. Save to another folder (for example D:\OpenDawProjects), or allow OpenDaw.exe under Windows Security > Virus &amp; threat protection > Ransomware protection > Allow an app through Controlled folder access.</system:String>
+  <system:String x:Key="errors.failed.save.copy">A recovery copy was saved to</system:String>
   <system:String x:Key="errors.failed.savesingerconfig">Failed to save singer config file</system:String>
   <system:String x:Key="errors.failed.searchsinger">Failed to search singers</system:String>
   <system:String x:Key="errors.failed.synth.consonantexceedscutoff">Oto error: consonant exceeds cutoff</system:String>
