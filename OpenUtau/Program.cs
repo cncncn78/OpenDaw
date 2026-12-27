@@ -22,6 +22,11 @@ namespace OpenUtau.App {
         public static void Main(string[] args) {
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             InitLogging();
+            // Headless helper for installers/tests: claim .odp, nothing else, then exit.
+            if (Array.IndexOf(args, "--register-odp") >= 0) {
+                OpenUtau.Core.Util.OpenDawFileAssociation.EnsureAssociated();
+                return;
+            }
             string processName = Process.GetCurrentProcess().ProcessName;
             if (processName != "dotnet") {
                 var exists = Process.GetProcessesByName(processName).Count() > 1;
@@ -41,6 +46,11 @@ namespace OpenUtau.App {
                 $"{RuntimeInformation.RuntimeIdentifier}");
             Log.Information($"Data path = {PathManager.Inst.DataPath}");
             Log.Information($"Cache path = {PathManager.Inst.CachePath}");
+            // Claim .odp for this executable (portable or installed). This never
+            // touches .ustx, which stays with OpenUtau.
+            if (OpenUtau.Core.Util.OpenDawFileAssociation.IsSupported) {
+                OpenUtau.Core.Util.OpenDawFileAssociation.EnsureAssociated();
+            }
             Log.Information($"System encoding = {Encoding.GetEncoding(0)?.WebName ?? "null"}");
             try {
                 Run(args);

@@ -415,6 +415,26 @@ namespace OpenUtau.App.Views {
         }
 
         async void OnMenuSaveAs(object sender, RoutedEventArgs args) => await SaveAs();
+        async void OnMenuSaveAsUstx(object sender, RoutedEventArgs args) => await SaveAsUstx();
+        async Task SaveAsUstx() {
+            // Export a copy for original OpenUtau: Instrument tracks are removed,
+            // Vocal track settings and parts are preserved, and the current project
+            // stays on its .odp file.
+            var file = await FilePicker.SaveFileAboutProject(
+                this, "menu.file.saveasustx", FilePicker.USTX);
+            if (string.IsNullOrEmpty(file)) {
+                return;
+            }
+            if (!file.EndsWith(".ustx", StringComparison.OrdinalIgnoreCase)) {
+                file += ".ustx";
+            }
+            if (OpenUtau.Core.Format.Ustx.SaveOpenUtauCompatible(file, DocManager.Inst.Project)) {
+                Log.Information($"Exported OpenUtau-compatible project: {file}");
+                string message = ThemeManager.GetString("progress.saved");
+                message = string.Format(message, DateTime.Now);
+                DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, message));
+            }
+        }
         async Task SaveAs() {
             var file = await FilePicker.SaveFileAboutProject(
                 this, "menu.file.saveas", FilePicker.ODP);

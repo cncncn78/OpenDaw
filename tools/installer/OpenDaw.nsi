@@ -88,6 +88,19 @@ Section "OpenDaw" SEC_MAIN
 
     WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
     WriteRegStr HKCU "Software\${APP_NAME}" "Version" "${APP_VERSION}"
+
+    ; Claim .odp only. .ustx deliberately belongs to OpenUtau and is never
+    ; written, changed or removed by this installer/uninstaller.
+    WriteRegStr HKCU "Software\Classes\.odp" "" "OpenDaw.Project"
+    WriteRegStr HKCU "Software\Classes\OpenDaw.Project" "" "OpenDaw Project"
+    WriteRegStr HKCU "Software\Classes\OpenDaw.Project\DefaultIcon" "" "$INSTDIR\${APP_EXE},0"
+    WriteRegStr HKCU "Software\Classes\OpenDaw.Project\shell\open\command" "" '"$INSTDIR\${APP_EXE}" "%1"'
+    WriteRegStr HKCU "Software\RegisteredApplications" "OpenDaw" "Software\OpenDaw\Capabilities"
+    WriteRegStr HKCU "Software\OpenDaw\Capabilities" "ApplicationName" "OpenDaw"
+    WriteRegStr HKCU "Software\OpenDaw\Capabilities" "ApplicationDescription" "OpenDaw project"
+    WriteRegStr HKCU "Software\OpenDaw\Capabilities" "ApplicationIcon" "$INSTDIR\${APP_EXE},0"
+    WriteRegStr HKCU "Software\OpenDaw\Capabilities\FileAssociations" ".odp" "OpenDaw.Project"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayName" "${APP_NAME} ${APP_VERSION}"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayVersion" "${APP_VERSION}"
     WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "Publisher" "${APP_PUBLISHER}"
@@ -113,6 +126,17 @@ Section "Uninstall"
     Delete "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk"
     Delete "$SMPROGRAMS\${APP_NAME}\Uninstall ${APP_NAME}.lnk"
     RMDir "$SMPROGRAMS\${APP_NAME}"
+    ; Remove the .odp association only when it still points at OpenDaw. Never
+    ; touch .ustx or another app's .odp association.
+    ReadRegStr $0 HKCU "Software\Classes\.odp" ""
+    StrCmp $0 "OpenDaw.Project" 0 +2
+        DeleteRegKey HKCU "Software\Classes\.odp"
+    ReadRegStr $0 HKCU "Software\RegisteredApplications" "OpenDaw"
+    StrCmp $0 "Software\OpenDaw\Capabilities" 0 +2
+        DeleteRegValue HKCU "Software\RegisteredApplications" "OpenDaw"
+    DeleteRegKey HKCU "Software\Classes\OpenDaw.Project"
+    DeleteRegKey HKCU "Software\OpenDaw\Capabilities"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
     DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
     DeleteRegKey HKCU "Software\${APP_NAME}"
     RMDir /r "$INSTDIR"

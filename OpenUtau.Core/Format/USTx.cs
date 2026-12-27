@@ -144,6 +144,70 @@ namespace OpenUtau.Core.Format {
             }
         }
 
+        /// <summary>
+        /// Save a copy for original OpenUtau: only Vocal and Audio tracks are kept;
+        /// Instrument tracks (and their parts) are dropped and track numbers are
+        /// reindexed. Vocal track settings (singer, phonemizer, renderer settings,
+        /// name/color/volume/pan, track expressions, expression graph) and vocal
+        /// parts/notes/curves are preserved. The current project is not modified.
+        /// The YAML schema stays the normal USTX one; OpenUtau ignores OpenDaw's
+        /// extra track fields.
+        /// </summary>
+        public static bool SaveOpenUtauCompatible(string filePath, UProject project) {
+            try {
+                var clone = BuildOpenUtauCompatible(project);
+                Save(filePath, clone);
+                return true;
+            } catch (Exception ex) {
+                Log.Error(ex, $"Failed to export OpenUtau project: {filePath}");
+                var e = new MessageCustomizableException($"Failed to export OpenUtau project: {filePath}",
+                    $"<translate:errors.failed.save>: {filePath}", ex);
+                DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+                return false;
+            }
+        }
+
+        private static UProject BuildOpenUtauCompatible(UProject source) {
+            // Clone through the same YAML serializer used for saving, without
+            // changing the source project's file path/saved state.
+            source.BeforeSave();
+            UProject clone;
+            try {
+                clone = Yaml.DefaultDeserializer.Deserialize<UProject>(Yaml.DefaultSerializer.Serialize(source));
+            } finally {
+                source.AfterSave();
+            }
+            clone.AfterLoad();
+
+            var trackMap = new int[clone.tracks.Count];
+            var keptTracks = new List<UTrack>();
+            for (int i = 0; i < clone.tracks.Count; ++i) {
+                var track = clone.tracks[i];
+                if (track.TrackType == UTrackType.Instrument) {
+                    trackMap[i] = -1;
+                    continue;
+                }
+                // AfterLoad turns an unresolved singer id into USinger.CreateMissing
+                // (whose Id is null); keep the original singer object so the export
+                // writes the same "singer:" id as the source project.
+                track.Singer = source.tracks[i].Singer;
+                trackMap[i] = keptTracks.Count;
+                track.TrackNo = trackMap[i];
+                keptTracks.Add(track);
+            }
+            clone.tracks = keptTracks;
+
+            var keptParts = new List<UPart>();
+            foreach (var part in clone.parts) {
+                if (part.trackNo >= 0 && part.trackNo < trackMap.Length && trackMap[part.trackNo] >= 0) {
+                    part.trackNo = trackMap[part.trackNo];
+                    keptParts.Add(part);
+                }
+            }
+            clone.parts = keptParts;
+            return clone;
+        }
+
         public static void AutoSave(string filePath, UProject project) {
             try {
                 project.ustxVersion = kUstxVersion;
