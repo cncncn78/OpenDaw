@@ -29,8 +29,21 @@ namespace OpenUtau.App {
             }
             string processName = Process.GetCurrentProcess().ProcessName;
             if (processName != "dotnet") {
-                var exists = Process.GetProcessesByName(processName).Count() > 1;
-                if (exists) {
+                // A terminated process can linger in the process list while an old
+                // handle is still open (for example right after a forced update).
+                // Only live instances count for single-instance protection, so a
+                // stale exited process never blocks the updated app from opening.
+                var others = Process.GetProcessesByName(processName)
+                    .Where(p => p.Id != Environment.ProcessId)
+                    .Where(p => {
+                        try {
+                            return !p.HasExited;
+                        } catch {
+                            return false;
+                        }
+                    })
+                    .ToList();
+                if (others.Count > 0) {
                     Log.Information($"Process {processName} already open. Exiting.");
                     return;
                 }

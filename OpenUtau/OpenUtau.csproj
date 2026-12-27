@@ -20,7 +20,7 @@
     <Version>1.7.0</Version>
     <AssemblyVersion>1.7.0.0</AssemblyVersion>
     <FileVersion>1.7.0.0</FileVersion>
-    <InformationalVersion>1.7.0 (OpenUtau 0.1.576 base, VST3/VST2/SF2 hosting, system instrument detection, instrument parameters + automation envelopes, Ample Sound chord compatibility, copy notes to part, instrument-only VST filtering, SF2 preset selection, MIDI GM preset mapping, effect tracks + built-in/VST effects, empty new project, all-notes playback highlight, .odpx, MITNC-1.0)</InformationalVersion>
+    <InformationalVersion>1.7.0 (OpenUtau 0.1.576 base, VST3/VST2/SF2 hosting, system instrument detection, instrument parameters + automation envelopes, Ample Sound chord compatibility, copy notes to part, instrument-only VST filtering, SF2 preset selection, MIDI GM preset mapping, effect tracks + built-in/VST effects, empty new project, all-notes playback highlight, .odpx, single-instance fix, MITNC-1.0)</InformationalVersion>
     <!-- Some VST2 modules are incompatible with the CET shadow stack; PluginUI.Host
          recommends disabling CET compatibility for plug-in host applications. -->
     <CETCompat>false</CETCompat>

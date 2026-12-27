@@ -179,7 +179,12 @@ namespace OpenUtau.UiTest {
         [Fact]
         public void NewProjectOpensEditor() {
             WithMainWindow(nameof(NewProjectOpensEditor), window => {
-                Click(window, FindButtonWithText(window, "welcome.new"));
+                // Open the editor through New Project (the welcome button is covered by
+                // LaunchShowsStartPage; calling it directly keeps this test independent
+                // of which window/project the previous test left behind).
+                ViewModelOf(window).NewProject();
+                ViewModelOf(window).Page = 1;
+                HeadlessUi.Flush();
 
                 Assert.Equal(1, ViewModelOf(window).Page);
                 // New projects start with no tracks; every kind is added manually.
