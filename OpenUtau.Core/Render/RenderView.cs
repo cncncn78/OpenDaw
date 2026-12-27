@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using OpenUtau.Core.Instruments;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 
@@ -101,10 +102,14 @@ namespace OpenUtau.Core.Render {
                 }
                 return new RenderProjection(part, ++revision, Array.Empty<PhraseView>(), false);
             }
-            // Instrument parts are synthesized whole-part under hash 0; their
-            // waveform projection is the one rendered slot, just like a wave part.
+            // Instrument parts are synthesized whole-part under their content hash;
+            // their waveform projection is the one rendered slot, just like a wave part.
             if (part is UVoicePart instrumentPart && IsInstrumentPart(instrumentPart)) {
-                if (Planner.TryGetPhrasePcm(part, 0, out var instrument)) {
+                var project = DocManager.Inst.Project;
+                ulong instrumentHash = project != null
+                    ? InstrumentRenderCache.ComputeHash(project, project.tracks[instrumentPart.trackNo], instrumentPart)
+                    : 0;
+                if (Planner.TryGetPhrasePcm(part, instrumentHash, out var instrument)) {
                     var view = new PhraseView(0,
                         new PhraseLayout(instrument.posMs, instrument.posMs + instrument.durMs, 0, instrument.durMs), true);
                     return new RenderProjection(part, ++revision, new[] { view }, true);

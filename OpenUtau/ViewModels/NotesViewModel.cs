@@ -1065,6 +1065,7 @@ namespace OpenUtau.App.ViewModels {
                     .ToList();
                 // The slot registry's per-part cache and session slots go back to pending.
                 PlaybackManager.Inst.MixPlanner.EvictPart(Part);
+            OpenUtau.Core.Instruments.InstrumentRenderCache.Clear();
                 DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
                 Task.Run(() => {
                     foreach (var phrase in phrases) {

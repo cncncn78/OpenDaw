@@ -43,7 +43,8 @@ namespace OpenUtau.Core {
 
         /// <summary>
         /// One PCM placement in the session. The spec list order within a track is
-        /// the mix order (part order, then phrase order). Wave parts use PhraseHash 0.
+        /// the mix order (part order, then phrase order). Wave parts use PhraseHash 0;
+        /// instrument parts use their content hash (InstrumentRenderCache.ComputeHash).
         /// </summary>
         public readonly struct SlotSpec {
             public readonly UPart Part;

@@ -126,8 +126,8 @@ namespace OpenUtau.App.ViewModels {
                 DocManager.Inst.StartUndoGroup("command.track.instrument");
                 DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentCommand(DocManager.Inst.Project, track, instrument.Id));
                 DocManager.Inst.EndUndoGroup();
-                // The instrument's PCM is content-addressed under hash 0; refresh
-                // the cache and waveform for the new engine right away.
+                // The instrument's PCM is content-addressed by its instrument/flags/notes; a
+                // new engine gets a new hash, so refresh the cache and waveform now.
                 DocManager.Inst.ExecuteCmd(new PreRenderNotification());
                 MessageBus.Current.SendMessage(new TracksRefreshEvent());
                 this.RaisePropertyChanged(nameof(Instrument));

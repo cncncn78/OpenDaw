@@ -12,10 +12,19 @@ namespace OpenUtau.Core.Instruments {
     /// <summary>
     /// End-to-end checks that the instrument synth is wired into the shared
     /// transport planner: mixdown and per-track export both publish the
-    /// synthesized part under hash 0, so playback and export use the same chain
+    /// synthesized part under its content hash, so playback and export use the same chain
     /// as audio and vocal parts.
     /// </summary>
     public class InstrumentRenderIntegrationTest {
+        public InstrumentRenderIntegrationTest() {
+            // The shared instrument cache persists across planners; isolate each test.
+            InstrumentRenderCache.Clear();
+        }
+
+        static ulong HashOf(UProject project, UVoicePart part) {
+            return InstrumentRenderCache.ComputeHash(project, project.tracks[part.trackNo], part);
+        }
+
         static (UProject project, UTrack track, UVoicePart part) BuildProject(string instrumentId, string flags) {
             var project = OpenUtau.Core.Format.Ustx.Create();
             var track = project.tracks[2];
@@ -38,11 +47,11 @@ namespace OpenUtau.Core.Instruments {
             var result = engine.RenderMixdown(TaskScheduler.Default, ref cts, wait: true, applyMixFx: false, planner);
             Assert.NotNull(result.Item1);
             Assert.Equal(project.tracks.Count, result.Item2.Count);
-            Assert.True(planner.TryGetPhrasePcm(part, 0, out var placement), "instrument PCM was not published under hash 0");
+            Assert.True(planner.TryGetPhrasePcm(part, HashOf(project, part), out var placement), "instrument PCM was not published under hash 0");
             Assert.True(placement.pcm.Length > InstrumentRenderer.SampleRate / 2, $"expected at least 0.5s of PCM, got {placement.pcm.Length} samples");
             Assert.True(placement.durMs > 500, $"duration {placement.durMs}");
             Assert.True(placement.pcm.Buffer.Any(sample => Math.Abs(sample) > 0.001f), "instrument PCM is silent");
-            Assert.True(planner.IsPartReady(part, new ulong[] { 0 }), "instrument part should be marked complete for the DAW gate");
+            Assert.True(planner.IsPartReady(part, new ulong[] { HashOf(project, part) }), "instrument part should be marked complete for the DAW gate");
         }
 
         [Fact]
@@ -56,8 +65,8 @@ namespace OpenUtau.Core.Instruments {
             Assert.Null(trackMixes[0]);
             Assert.Null(trackMixes[1]);
             Assert.NotNull(trackMixes[2]);
-            Assert.True(planner.IsPartReady(part, new ulong[] { 0 }));
-            Assert.True(planner.TryGetPhrasePcm(part, 0, out var placement));
+            Assert.True(planner.IsPartReady(part, new ulong[] { HashOf(project, part) }));
+            Assert.True(planner.TryGetPhrasePcm(part, HashOf(project, part), out var placement));
             // A rendered track must contain the instrument with non-zero content.
             var buffer = new float[2048];
             int pos = (int)(0.2 * InstrumentRenderer.SampleRate) * 2;
@@ -139,10 +148,10 @@ namespace OpenUtau.Core.Instruments {
             CancellationTokenSource cts = new CancellationTokenSource();
             var result = engine.RenderMixdown(TaskScheduler.Default, ref cts, wait: true, applyMixFx: false, planner);
             Assert.NotNull(result.Item1);
-            Assert.True(planner.TryGetPhrasePcm(part, 0, out var placement), "hosted VST3 PCM was not published");
+            Assert.True(planner.TryGetPhrasePcm(part, HashOf(project, part), out var placement), "hosted VST3 PCM was not published");
             Assert.Equal(2, placement.channels);
             Assert.True(placement.pcm.Length > 44100);
-            Assert.True(planner.IsPartReady(part, new ulong[] { 0 }));
+            Assert.True(planner.IsPartReady(part, new ulong[] { HashOf(project, part) }));
             // The session slot must be declared stereo too. With a mono slot a
             // stereo PCM buffer gets duplicated across twice its length instead
             // of being mixed as interleaved stereo.
@@ -216,9 +225,9 @@ namespace OpenUtau.Core.Instruments {
             CancellationTokenSource cts = new CancellationTokenSource();
             var mix = engine.RenderMixdown(TaskScheduler.Default, ref cts, wait: true, applyMixFx: false, planner);
             Assert.NotNull(mix.Item1);
-            Assert.True(planner.TryGetPhrasePcm(part, 0, out var placement), "VST2 PCM was not published");
+            Assert.True(planner.TryGetPhrasePcm(part, HashOf(project, part), out var placement), "VST2 PCM was not published");
             Assert.Equal(2, placement.channels);
-            Assert.True(planner.IsPartReady(part, new ulong[] { 0 }));
+            Assert.True(planner.IsPartReady(part, new ulong[] { HashOf(project, part) }));
             var buffer = new float[4096];
             int read = mix.Item1.Mix((int)(0.3 * InstrumentRenderer.SampleRate) * 2, buffer, 0, buffer.Length);
             Assert.True(read > 0);
@@ -265,9 +274,9 @@ namespace OpenUtau.Core.Instruments {
             CancellationTokenSource cts = new CancellationTokenSource();
             var mix = engine.RenderMixdown(TaskScheduler.Default, ref cts, wait: true, applyMixFx: false, planner);
             Assert.NotNull(mix.Item1);
-            Assert.True(planner.TryGetPhrasePcm(part, 0, out var placement), "SF2 PCM was not published");
+            Assert.True(planner.TryGetPhrasePcm(part, HashOf(project, part), out var placement), "SF2 PCM was not published");
             Assert.Equal(2, placement.channels);
-            Assert.True(planner.IsPartReady(part, new ulong[] { 0 }));
+            Assert.True(planner.IsPartReady(part, new ulong[] { HashOf(project, part) }));
             var buffer = new float[4096];
             int read = mix.Item1.Mix((int)(0.3 * InstrumentRenderer.SampleRate) * 2, buffer, 0, buffer.Length);
             Assert.True(read > 0);
@@ -330,10 +339,10 @@ namespace OpenUtau.Core.Instruments {
                 CancellationTokenSource cts = new CancellationTokenSource();
                 var result = engine.RenderMixdown(TaskScheduler.Default, ref cts, wait: true, applyMixFx: false, planner);
                 Assert.NotNull(result.Item1);
-                // Both the audio clip (hash 0) and the instrument synth (hash 0)
+                // Both the audio clip (hash 0) and the instrument synth (content hash)
                 // are published, on their own tracks, and the mix has energy.
                 Assert.True(planner.TryGetPhrasePcm(wave, 0, out var wavePcm));
-                Assert.True(planner.TryGetPhrasePcm(part, 0, out var synthPcm));
+                Assert.True(planner.TryGetPhrasePcm(part, HashOf(project, part), out var synthPcm));
                 Assert.True(wavePcm.pcm.Length > 0);
                 Assert.True(synthPcm.pcm.Length > 0);
                 var buffer = new float[4096];
@@ -362,7 +371,7 @@ namespace OpenUtau.Core.Instruments {
             CancellationTokenSource cts = new CancellationTokenSource();
             var result = engine.RenderMixdown(TaskScheduler.Default, ref cts, wait: true, applyMixFx: false, planner);
             Assert.NotNull(result.Item1);
-            Assert.False(planner.TryGetPhrasePcm(part, 0, out _));
+            Assert.False(planner.TryGetPhrasePcm(part, HashOf(project, part), out _));
         }
     }
 }

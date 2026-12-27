@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出，以及音块 pitch 与 PITD 曲线两种音高编辑。
 
-**版本**：OpenDaw 1.4.0（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.4.1（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.4.0)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.4.1)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -53,11 +53,18 @@
 - 沿用原版 OpenUtau 图标；界面语言、主题与快捷键沿用上游。
 - 已关闭 OpenUtau 上游更新检查，避免把 OpenDaw 误更新成不兼容的原版。
 
+### 性能：乐器渲染缓存（1.4.1）
+
+- **内容寻址 hash**：乐器轨每个 part 的 PCM 由「乐器 id/来源/插件或 SF2 文件指纹 + Flags + 速度/拍号 + part 位置/时长 + 曲线 + 音符/表情/颤音/音高数据」共同决定；其中任一改变都会生成新 hash，只重渲染被修改的 part。音量/声像/FX/Mute/Solo 在渲染后由混音链处理，不会让缓存失效。
+- **两层缓存**：`MixPlanner` 的会话缓存（预渲染 → 播放、重复导出）和共享 LRU 缓存（播放 → 导出、停止后再次播放、不同 `MixPlanner` 之间复用），默认上限 256 MB。命中时直接发布已有 PCM，不再实例化 VST3/VST2 插件或重新合成 SF2/内置合成器。
+- **实测**（本机，Dexed VST3，16 音符 / 8 秒）：首次渲染约 **160 ms**；命中缓存后整轨混音约 **0–1 ms**。首次渲染未修改内容时仍走原路径，因此音质与时间线完全一致。
+- 该缓存思路参考了 **DAWNOU** 参考实现中的内容寻址 PCM 槽/缓存与「取消但不释放旧 CTS」处理；本项目按其现有 USTX/`MixPlanner` 结构实现，未复制其代码。
+
 ---
 
 ## 使用
 
-1. 解压 `OpenDaw-1.4.0-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.4.1-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
@@ -94,7 +101,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.4.0-win-x64.zip`、`OpenDaw-1.4.0-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.4.1-win-x64.zip`、`OpenDaw-1.4.1-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---

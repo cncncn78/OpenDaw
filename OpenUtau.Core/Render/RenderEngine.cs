@@ -92,6 +92,8 @@ namespace OpenUtau.Core.Render {
         public double offsetMs;
         public double estimatedLengthMs;
         public int channels;
+        /// <summary>Content hash of all inputs that affect this part's PCM.</summary>
+        public ulong hash;
     }
 
     class RenderEngine {
@@ -154,7 +156,7 @@ namespace OpenUtau.Core.Render {
                     && request.phraseOffsetMs.Zip(request.phraseEstimatedLengthMs, (o, l) => o + l).Max() > startMs
                     && (double.IsPositiveInfinity(endMs) || request.phraseOffsetMs.Min() < endMs))
                 .ToArray();
-            // Instrument parts are synthesized as a whole-part PCM slot (hash 0)
+            // Instrument parts are synthesized as a whole-part, content-addressed PCM slot
             // and share the same per-track fader / FX / pan chain as voice phrases.
             var instrumentRequests = PrepareInstrumentRequests();
             // Session: specs for every voice phrase, instrument part and loaded wave part.
@@ -168,7 +170,7 @@ namespace OpenUtau.Core.Render {
             }
             foreach (var request in instrumentRequests) {
                 specs.Add(new MixPlanner.SlotSpec(
-                    request.part, request.trackNo, 0, request.offsetMs, request.estimatedLengthMs, request.channels));
+                    request.part, request.trackNo, request.hash, request.offsetMs, request.estimatedLengthMs, request.channels));
             }
             Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)> waveTrims = null;
             foreach (var part in project.parts.OfType<UWavePart>()) {
@@ -275,7 +277,7 @@ namespace OpenUtau.Core.Render {
             }
             foreach (var request in instrumentRequests) {
                 specs.Add(new MixPlanner.SlotSpec(
-                    request.part, request.trackNo, 0, request.offsetMs, request.estimatedLengthMs, request.channels));
+                    request.part, request.trackNo, request.hash, request.offsetMs, request.estimatedLengthMs, request.channels));
             }
             Dictionary<UWavePart, (double offsetMs, double estimatedLengthMs, int channels, float[] pcm)> waveTrims = null;
             foreach (var part in project.parts.OfType<UWavePart>()) {
@@ -415,6 +417,7 @@ namespace OpenUtau.Core.Render {
                         offsetMs = offsetMs,
                         estimatedLengthMs = estimatedLengthMs,
                         channels = InstrumentRenderer.GetChannels(track),
+                        hash = InstrumentRenderCache.ComputeHash(project, track, part),
                     });
                 }
             }
@@ -423,8 +426,11 @@ namespace OpenUtau.Core.Render {
 
         /// <summary>
         /// Synthesizes instrument parts and publishes them into the planner under
-        /// phrase hash 0. Failures mark the slot failed so one bad instrument can
-        /// never stall the transport.
+        /// their content hash. A part already present in the planner cache, or in
+        /// the shared instrument render cache (from a previous pre-render/playback
+        /// or export pass), is reused without touching the plug-in/synth again.
+        /// Failures mark the slot failed so one bad instrument can never stall the
+        /// transport.
         /// </summary>
         private void RenderInstruments(InstrumentPartRequest[] requests, CancellationToken cancellation, MixPlanner planner) {
             if (requests.Length == 0 || cancellation.IsCancellationRequested) {
@@ -434,31 +440,58 @@ namespace OpenUtau.Core.Render {
                 if (cancellation.IsCancellationRequested) {
                     break;
                 }
+                ulong hash = request.hash;
+                // Already in this planner (pre-render -> playback, repeated export):
+                // no rendering at all.
+                if (planner.TryGetPhrasePcm(request.part, hash, out _)) {
+                    planner.MarkPartComplete(request.part, new ulong[] { hash });
+                    continue;
+                }
+                // Rendered earlier by another pass/planner (playback -> export, or a
+                // new playback pass): publish the cached PCM into this planner.
+                if (InstrumentRenderCache.TryGet(hash, out var cached)) {
+                    if (cancellation.IsCancellationRequested) {
+                        break;
+                    }
+                    planner.RegisterPcm(request.part, hash, cached.OffsetMs, cached.DurationMs, cached.Channels, cached.Pcm);
+                    planner.MarkPartComplete(request.part, new ulong[] { hash });
+                    NotifyWaveformReady();
+                    continue;
+                }
                 var track = project.tracks[request.trackNo];
                 try {
                     if (InstrumentRenderer.TryRenderPart(project, track, request.part, out var audio)) {
                         if (cancellation.IsCancellationRequested) {
                             break;
                         }
-                        planner.RegisterPcm(request.part, 0, audio.OffsetMs, audio.DurationMs, audio.Channels, audio.Pcm);
-                        planner.MarkPartComplete(request.part, new ulong[] { 0 });
-                        // Notify on the UI scheduler: ExecuteCmd logs a warning when
-                        // called from the render thread, and the waveform projection
-                        // must be invalidated on the UI thread anyway.
-                        var uiScheduler = DocManager.Inst.MainScheduler;
-                        if (uiScheduler != null) {
-                            Task.Factory.StartNew(
-                                () => DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()),
-                                CancellationToken.None, TaskCreationOptions.None, uiScheduler);
-                        }
+                        // Cache before publishing: a later export/new pass can reuse it
+                        // even after the planner cache is cleared on stop.
+                        InstrumentRenderCache.Put(hash, audio);
+                        planner.RegisterPcm(request.part, hash, audio.OffsetMs, audio.DurationMs, audio.Channels, audio.Pcm);
+                        planner.MarkPartComplete(request.part, new ulong[] { hash });
+                        NotifyWaveformReady();
                     } else {
                         // Empty part, a non-hosted plug-in, or nothing to play.
-                        planner.MarkFailed(request.part, 0);
+                        planner.MarkFailed(request.part, hash);
                     }
                 } catch (Exception e) {
                     Log.Error(e, "Failed to render instrument part on track {Track}", request.trackNo);
-                    planner.MarkFailed(request.part, 0);
+                    planner.MarkFailed(request.part, hash);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Notify on the UI scheduler: ExecuteCmd logs a warning when called from
+        /// the render thread, and the waveform projection must be invalidated on
+        /// the UI thread anyway.
+        /// </summary>
+        private static void NotifyWaveformReady() {
+            var uiScheduler = DocManager.Inst.MainScheduler;
+            if (uiScheduler != null) {
+                Task.Factory.StartNew(
+                    () => DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()),
+                    CancellationToken.None, TaskCreationOptions.None, uiScheduler);
             }
         }
 
