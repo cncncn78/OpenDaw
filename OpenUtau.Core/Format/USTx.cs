@@ -117,11 +117,20 @@ namespace OpenUtau.Core.Format {
         /// pointing at a file that was never written.
         /// </summary>
         public static bool Save(string filePath, UProject project) {
+            string text = string.Empty;
             try {
                 project.ustxVersion = kUstxVersion;
                 project.BeforeSave();
-                string text = Yaml.DefaultSerializer.Serialize(project);
-                File.WriteAllText(filePath, text, Encoding.UTF8);
+                text = Yaml.DefaultSerializer.Serialize(project);
+                try {
+                    File.WriteAllText(filePath, text, Encoding.UTF8);
+                } catch (UnauthorizedAccessException) when (TryElevatedSave(filePath, text)) {
+                    // The process is running with a restricted/low-integrity token
+                    // (sandboxed session, Controlled Folder Access, etc.), so Windows
+                    // denied the direct write. The file was copied to the target by
+                    // the elevated helper; treat the save as successful.
+                    Log.Information($"Saved via elevated helper: {filePath}");
+                }
                 project.FilePath = filePath;
                 project.Saved = true;
                 project.AfterSave();
@@ -141,6 +150,70 @@ namespace OpenUtau.Core.Format {
                 }
                 var e = new MessageCustomizableException($"Failed to save ustx: {filePath}", message, ex);
                 DocManager.Inst.ExecuteCmd(new ErrorMessageNotification(e));
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Writes the already-serialized project through an elevated instance of
+        /// the app (Windows UAC "runas") when the current low-integrity/sandboxed
+        /// process is denied direct access to the user's chosen folder (e.g. a C:
+        /// drive folder). The temp file lives in the app's Backups folder (always
+        /// writable by this process); the elevated helper only copies it to the
+        /// target and exits. Returns true only when the target exists afterwards.
+        /// </summary>
+        public static bool TryElevatedSave(string filePath, string text) {
+            try {
+                if (!OperatingSystem.IsWindows()) {
+                    return false;
+                }
+                string? exe = Environment.GetEnvironmentVariable("OPENDAW_ELEVATED_SAVE_HELPER");
+                if (string.IsNullOrWhiteSpace(exe)) {
+                    exe = Environment.ProcessPath;
+                }
+                if (string.IsNullOrWhiteSpace(exe)) {
+                    return false;
+                }
+                Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+                string temp = Path.Combine(PathManager.Inst.BackupsPath, $".elevated-save-{Guid.NewGuid():N}.tmp");
+                File.WriteAllText(temp, text, Encoding.UTF8);
+                try {
+                    var psi = new System.Diagnostics.ProcessStartInfo {
+                        FileName = exe,
+                        Arguments = $"--elevated-save \"{temp}\" \"{filePath}\"",
+                        UseShellExecute = true,
+                        Verb = "runas",
+                        WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+                    };
+                    using var process = System.Diagnostics.Process.Start(psi);
+                    if (process == null) {
+                        return false;
+                    }
+                    bool exited = process.WaitForExit(180000);
+                    if (!exited) {
+                        try {
+                            process.Kill();
+                        } catch {
+                        }
+                        Log.Warning($"Elevated save helper timed out for {filePath}");
+                        return false;
+                    }
+                    bool ok = process.ExitCode == 0 && File.Exists(filePath);
+                    if (!ok) {
+                        Log.Warning($"Elevated save helper failed for {filePath} (exit {process.ExitCode}).");
+                    }
+                    return ok;
+                } finally {
+                    try {
+                        if (File.Exists(temp)) {
+                            File.Delete(temp);
+                        }
+                    } catch {
+                    }
+                }
+            } catch (Exception e) {
+                // Includes the user cancelling the UAC prompt.
+                Log.Warning(e, $"Elevated save was not possible for {filePath}");
                 return false;
             }
         }

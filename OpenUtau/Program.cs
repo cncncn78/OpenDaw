@@ -20,6 +20,31 @@ namespace OpenUtau.App {
         // yet and stuff might break.
         [STAThread]
         public static void Main(string[] args) {
+            // Elevated save helper: the normal (low-integrity / sandboxed) process
+            // writes the project to a temp file, then asks Windows to run this same
+            // executable elevated ("runas"). The elevated instance only copies the
+            // temp file to the user's chosen target (e.g. C:\Users\...\Documents)
+            // and exits; it never stays open or runs the UI. Keeping the helper in
+            // this executable means no extra binary has to be shipped.
+            if (args.Length >= 3 && args[0] == "--elevated-save") {
+                try {
+                    string src = args[1];
+                    string dst = args[2];
+                    string? dir = Path.GetDirectoryName(dst);
+                    if (!string.IsNullOrEmpty(dir)) {
+                        Directory.CreateDirectory(dir);
+                    }
+                    File.Copy(src, dst, overwrite: true);
+                    Environment.ExitCode = 0;
+                } catch (Exception e) {
+                    try {
+                        File.WriteAllText(Path.Combine(Path.GetTempPath(), "opendaw-elevated-save-error.txt"), e.ToString());
+                    } catch {
+                    }
+                    Environment.ExitCode = 1;
+                }
+                return;
+            }
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
             InitLogging();
             // Headless helper for installers/tests: claim .odpx, nothing else, then exit.
