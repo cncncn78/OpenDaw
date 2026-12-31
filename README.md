@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出，以及音块 pitch 与 PITD 曲线两种音高编辑。
 
-**版本**：OpenDaw 1.7.1（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.7.2（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.7.1)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.7.2)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -47,6 +47,7 @@
   - 内置合成器和 SoundFont 不受影响；选择器不再出现 `VST3 Effect` / `not an instrument` 条目；无法读取的 VST 模块进入 `ScanErrors` 并记日志，不再作为损坏的“乐器”显示。
   - 本机实测：系统自动识别从 10 项降到 **4 项**：`AGML`、`VOCALOID VSTi`、`XStudio Bridge`、`Ample Guitar M Lite`；`Auburn Sounds Graillon 3`（Fx）、`Vocoflex`、`VOCALOIDBridge`（OnlyARA）、SynthV 系列（加载失败/超时）均被过滤；扫描约 3.1 秒。`XStudio Bridge` 保留是因为其 VST3 工厂类报告 `VstInstrument`（桥接乐器，不是效果器）。
 - **SoundFont 预设选择（1.6.5，摘取 PR #1 能力）**：SoundFont 乐器现在可在 Instrument 属性对话框的 **SoundFont preset (bank:patch)** 下拉框选择预设（bank 0–127 旋律、bank 128 GM 打击乐；MeltySynth 通过 MIDI Bank Select/Program Change 选择）。预设元数据与预设列表按 文件+时间戳 缓存，不再重复解析大 SF2；`instrument_preset` 存入轨道 `.odpx`，只保存非默认值也可（空 = 0:0）；预设计入乐器渲染缓存 hash；切换乐器会清空旧预设、撤销可恢复；预设修改可撤销（`TrackChangeInstrumentPresetCommand`）；渲染时按预设的 bank/program 选择通道音色（打击乐走 GM 通道 10）。
+- **乐器渲染进程隔离（1.7.2）**：乐器渲染不再在主进程里直接加载/运行 VST3/VST2/SF2/内置合成器，而是每个乐器分片在**独立进程**中渲染：主进程写一份工程快照，启动 `OpenDaw.exe --instrument-worker <request>`（不初始化 Avalonia/音频/效果扫描/单实例），worker 渲染完把 float32 PCM + 结果 JSON 写到 Cache 后退出，主进程读取 PCM 交给播放/导出；同一渲染 pass 只写一次工程快照。若插件/worker 崩溃、超时（180 秒）或没有返回结果，主进程只把该分片标记失败并记录警告（其他分片各自使用独立 worker 继续），**编辑器/音频/工程不会跟着崩溃**；下一次渲染会重新启动 worker。主进程不再因为乐器渲染路径加载插件。测试/非 OpenDaw 宿主（`OPENDAW_INSTRUMENT_WORKER` 未设置且没有 OpenDaw.exe worker）保留原进进程渲染路径；`OPENDAW_DISABLE_INSTRUMENT_ISOLATION=1` 可强制进进程（调试用）。`InstrumentIsolationTest` 3 项：worker 分进程渲染、模拟 worker 崩溃后主进程存活且后续渲染恢复、`RenderMixdown` 使用 worker PCM。说明：乐器**扫描/参数面板/效果器处理**目前仍在主进程（本次只隔离乐器渲染）；第三方效果器宿主后续可同样隔离。
 - **C盘/受保护目录保存修复（1.7.1）**：本机会话里的 OpenDaw 运行在低完整性/沙箱令牌下（Edge/QQ/OpenDaw 等都为 Low integrity），Windows 拒绝直接写入 `C:\Users\...`（桌面/文档/下载）或其它普通目录；此前只能写应用自己的 `Backups`。现在 `Ustx.Save` 先正常直接写；若被拒绝（`UnauthorizedAccessException`），先序列化到 `Backups\.elevated-save-*.tmp`，再通过 Windows `runas` 启动**提权副本**（同一 `OpenDaw.exe --elevated-save <temp> <目标>`，只负责复制并退出，不启动界面/单实例检查），把文件写到用户选择的位置（C盘桌面/文档/下载、D盘普通目录等），成功后正常标记工程已保存、路径与撤销状态；UAC 被取消时仍回退到原有恢复副本提示。直接写入被允许的环境（普通桌面会话/非受保护目录）完全不变。自动保存仍按原逻辑：目标不可写时回退 `Backups`，不会每 30 秒弹 UAC。`Save As`/`.ustx` 导出（内部调用 `Ustx.Save`）同样受益。
 - **效果轨崩溃/卡死修复（1.7.0）**：效果轨对话框不再在 UI 线程同步扫描/加载第三方 VST（此前打开对话框时同步探测 VST3/VST2，可能卡死/闪退）。现在内置 EQ/压缩/混响立即显示，VST3/VST2 效果在**后台线程**扫描完成后异步追加到列表；探测慢/崩溃的 VST3 只影响独立探测进程，不阻塞界面。单实例检测同时忽略**已退出、无窗口或未响应**的残留进程，崩溃/卡死后可以直接重新打开，不会再被旧进程锁住。
 - **单实例检测修复（1.7.0）**：修复旧进程被强制结束后仍残留在进程列表（已退出但句柄未释放）导致新版本启动时误报 `Process OpenDaw already open` 并退出的问题；现在只把仍存活的其他实例当作已打开，残留的已退出进程不会再阻止启动。
@@ -91,7 +92,7 @@
 
 ## 使用
 
-1. 解压 `OpenDaw-1.7.1-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.7.2-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
@@ -128,7 +129,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.7.1-win-x64.zip`、`OpenDaw-1.7.1-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.7.2-win-x64.zip`、`OpenDaw-1.7.2-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---

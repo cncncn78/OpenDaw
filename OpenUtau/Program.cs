@@ -20,6 +20,13 @@ namespace OpenUtau.App {
         // yet and stuff might break.
         [STAThread]
         public static void Main(string[] args) {
+            // Isolated instrument render worker: a separate process renders one
+            // instrument part and exits, so a crashing VST3/VST2/SF2 plug-in cannot
+            // take down the editor. Never starts Avalonia/audio/scan/single-instance.
+            if (args.Length >= 2 && args[0] == "--instrument-worker") {
+                OpenUtau.Core.Instruments.InstrumentRenderWorker.Run(args[1]);
+                return;
+            }
             // Elevated save helper: the normal (low-integrity / sandboxed) process
             // writes the project to a temp file, then asks Windows to run this same
             // executable elevated ("runas"). The elevated instance only copies the

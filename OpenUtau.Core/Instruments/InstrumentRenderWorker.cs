@@ -1,0 +1,287 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Util;
+using Serilog;
+
+namespace OpenUtau.Core.Instruments {
+    /// <summary>
+    /// Request written by the main process for one out-of-process instrument render.
+    /// </summary>
+    public sealed class InstrumentRenderRequest {
+        public string Project { get; set; } = string.Empty;
+        public int TrackNo { get; set; }
+        public int Position { get; set; }
+        public string PartName { get; set; } = string.Empty;
+        public string PcmPath { get; set; } = string.Empty;
+        public string ResponsePath { get; set; } = string.Empty;
+    }
+
+    public sealed class InstrumentRenderResponse {
+        public bool Ok { get; set; }
+        public string Error { get; set; } = string.Empty;
+        public int Channels { get; set; } = 1;
+        public double OffsetMs { get; set; }
+        public double DurationMs { get; set; }
+    }
+
+    /// <summary>
+    /// Worker entry point: runs in a separate OpenDaw.exe process (`--instrument-worker`)
+    /// so a crashing VST3/VST2/SF2 instrument only kills the worker, never the editor.
+    /// It never starts Avalonia, the audio engine, the effect scan or the single-instance
+    /// guard; it loads one project snapshot, renders one part and writes a small response
+    /// plus raw float32 PCM, then exits.
+    /// </summary>
+    public static class InstrumentRenderWorker {
+        public static void Run(string requestPath) {
+            var request = new InstrumentRenderRequest();
+            string responsePath = string.Empty;
+            try {
+                request = JsonSerializer.Deserialize<InstrumentRenderRequest>(File.ReadAllText(requestPath, Encoding.UTF8))
+                    ?? throw new InvalidOperationException("empty worker request");
+                responsePath = request.ResponsePath;
+                string text = File.ReadAllText(request.Project, Encoding.UTF8);
+                var project = Yaml.DefaultDeserializer.Deserialize<UProject>(text)
+                    ?? throw new InvalidOperationException("could not load project snapshot");
+                project.AfterLoad();
+                project.ValidateFull();
+                if (request.TrackNo < 0 || request.TrackNo >= project.tracks.Count) {
+                    throw new InvalidOperationException("track not found in snapshot");
+                }
+                var track = project.tracks[request.TrackNo];
+                var candidates = project.parts.OfType<UVoicePart>()
+                    .Where(p => p.trackNo == request.TrackNo && p.position == request.Position)
+                    .ToList();
+                if (candidates.Count == 0) {
+                    throw new InvalidOperationException("part not found in snapshot");
+                }
+                var part = candidates.FirstOrDefault(p => string.Equals(p.name, request.PartName, StringComparison.Ordinal))
+                    ?? candidates[0];
+                if (!InstrumentRenderer.TryRenderPart(project, track, part, out var audio)) {
+                    WriteResponse(responsePath, new InstrumentRenderResponse { Ok = false, Error = "renderer returned false" });
+                    return;
+                }
+                var bytes = new byte[audio.Pcm.Length * sizeof(float)];
+                Buffer.BlockCopy(audio.Pcm, 0, bytes, 0, bytes.Length);
+                File.WriteAllBytes(request.PcmPath, bytes);
+                WriteResponse(responsePath, new InstrumentRenderResponse {
+                    Ok = true,
+                    Channels = audio.Channels,
+                    OffsetMs = audio.OffsetMs,
+                    DurationMs = audio.DurationMs,
+                });
+            } catch (Exception e) {
+                try {
+                    if (!string.IsNullOrEmpty(responsePath) || !string.IsNullOrEmpty(request.ResponsePath)) {
+                        WriteResponse(string.IsNullOrEmpty(responsePath) ? request.ResponsePath : responsePath,
+                            new InstrumentRenderResponse { Ok = false, Error = e.ToString() });
+                    }
+                } catch {
+                }
+            }
+        }
+
+        private static void WriteResponse(string path, InstrumentRenderResponse response) {
+            if (string.IsNullOrEmpty(path)) {
+                return;
+            }
+            string? dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) {
+                Directory.CreateDirectory(dir);
+            }
+            // Write-then-move so the main process never reads a half-written response.
+            string temp = path + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(response), Encoding.UTF8);
+            File.Move(temp, path, overwrite: true);
+        }
+    }
+
+    /// <summary>
+    /// Main-process side of instrument rendering isolation. Each instrument part is
+    /// rendered in a fresh worker process (same executable, `--instrument-worker`),
+    /// so a native crash in a VST3/VST2/SF2 plug-in cannot take down the editor:
+    /// the worker exits without a response and the part is marked failed, while the
+    /// rest of the project keeps playing/exporting. If the worker executable is not
+    /// available (for example unit tests using a different host executable), the
+    /// caller falls back to in-process rendering.
+    /// </summary>
+    public sealed class InstrumentRenderSession : IDisposable {
+        private static int workerRenderCount;
+        public static int WorkerRenderCount => Volatile.Read(ref workerRenderCount);
+
+        private readonly string workerExe;
+        private readonly string snapshotPath;
+        private readonly string workDir;
+        private bool disposed;
+
+        /// <summary>Set OPENDAW_INSTRUMENT_WORKER to a build of OpenDaw.exe to test isolation.</summary>
+        public static string? ResolveWorkerExecutable() {
+            if (Environment.GetEnvironmentVariable("OPENDAW_DISABLE_INSTRUMENT_ISOLATION") == "1") {
+                return null;
+            }
+            string? overridePath = Environment.GetEnvironmentVariable("OPENDAW_INSTRUMENT_WORKER");
+            if (!string.IsNullOrWhiteSpace(overridePath) && File.Exists(overridePath)) {
+                return overridePath;
+            }
+            string processPath = Environment.ProcessPath ?? string.Empty;
+            string name = Path.GetFileNameWithoutExtension(processPath);
+            if (name.Equals("OpenDaw", StringComparison.OrdinalIgnoreCase) && File.Exists(processPath)) {
+                return processPath;
+            }
+            string local = Path.Combine(AppContext.BaseDirectory, "OpenDaw.exe");
+            if (File.Exists(local)) {
+                return local;
+            }
+            return null;
+        }
+
+        public static bool IsAvailable => ResolveWorkerExecutable() != null;
+
+        private InstrumentRenderSession(string workerExe, string workDir, string snapshotPath) {
+            this.workerExe = workerExe;
+            this.workDir = workDir;
+            this.snapshotPath = snapshotPath;
+        }
+
+        /// <summary>
+        /// Creates a render session for one render pass. Returns null when no worker
+        /// executable is available or the snapshot cannot be written (caller then
+        /// uses the legacy in-process renderer).
+        /// </summary>
+        public static InstrumentRenderSession? TryCreate(UProject project) {
+            string? exe = ResolveWorkerExecutable();
+            if (exe == null) {
+                return null;
+            }
+            string workDir = Path.Combine(PathManager.Inst.CachePath, "instrument-worker");
+            try {
+                Directory.CreateDirectory(workDir);
+                string id = $"{Environment.ProcessId}-{Guid.NewGuid():N}";
+                string snapshot = Path.Combine(workDir, $"project-{id}.odpx");
+                project.BeforeSave();
+                string text = Yaml.DefaultSerializer.Serialize(project);
+                project.AfterSave();
+                File.WriteAllText(snapshot, text, Encoding.UTF8);
+                return new InstrumentRenderSession(exe, workDir, snapshot);
+            } catch (Exception e) {
+                Log.Warning(e, "Could not create isolated instrument render session; using in-process renderer");
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Renders one part in a fresh worker process. Never throws: a crash, timeout
+        /// or non-zero exit simply returns false so the caller can mark the part failed.
+        /// </summary>
+        public bool TryRender(int trackNo, UVoicePart part, out InstrumentPartAudio audio) {
+            audio = new InstrumentPartAudio();
+            if (disposed) {
+                return false;
+            }
+            string id = $"{Environment.ProcessId}-{Guid.NewGuid():N}";
+            string requestPath = Path.Combine(workDir, $"request-{id}.json");
+            string responsePath = Path.Combine(workDir, $"response-{id}.json");
+            string pcmPath = Path.Combine(workDir, $"pcm-{id}.f32");
+            try {
+                var request = new InstrumentRenderRequest {
+                    Project = snapshotPath,
+                    TrackNo = trackNo,
+                    Position = part.position,
+                    PartName = part.name ?? string.Empty,
+                    PcmPath = pcmPath,
+                    ResponsePath = responsePath,
+                };
+                File.WriteAllText(requestPath, JsonSerializer.Serialize(request), Encoding.UTF8);
+                Interlocked.Increment(ref workerRenderCount);
+                var psi = new ProcessStartInfo {
+                    FileName = workerExe,
+                    Arguments = $"--instrument-worker \"{requestPath}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WorkingDirectory = Path.GetDirectoryName(workerExe) ?? AppContext.BaseDirectory,
+                };
+                using var process = Process.Start(psi);
+                if (process == null) {
+                    Log.Warning("Instrument worker did not start for track {Track}.", trackNo);
+                    return false;
+                }
+                // Drain native VST stdout/stderr so the child never blocks on a full pipe.
+                var outTask = process.StandardOutput.ReadToEndAsync();
+                var errTask = process.StandardError.ReadToEndAsync();
+                bool exited = process.WaitForExit(180000);
+                if (!exited) {
+                    try {
+                        process.Kill(entireProcessTree: true);
+                    } catch {
+                    }
+                    Log.Warning("Instrument worker timed out for track {Track}; marking part failed.", trackNo);
+                    return false;
+                }
+                try {
+                    Task.WhenAll(outTask, errTask).Wait(2000);
+                } catch {
+                }
+                if (!File.Exists(responsePath)) {
+                    Log.Warning("Instrument worker exited without a response for track {Track} (exit {Code}); the plug-in may have crashed. Main process keeps running.",
+                        trackNo, process.ExitCode);
+                    return false;
+                }
+                var response = JsonSerializer.Deserialize<InstrumentRenderResponse>(File.ReadAllText(responsePath, Encoding.UTF8));
+                if (response == null || !response.Ok) {
+                    Log.Warning("Instrument worker failed for track {Track}: {Error}", trackNo, response?.Error ?? "unknown error");
+                    return false;
+                }
+                if (!File.Exists(pcmPath)) {
+                    return false;
+                }
+                byte[] bytes = File.ReadAllBytes(pcmPath);
+                if (bytes.Length % sizeof(float) != 0) {
+                    return false;
+                }
+                var pcm = new float[bytes.Length / sizeof(float)];
+                Buffer.BlockCopy(bytes, 0, pcm, 0, bytes.Length);
+                audio = new InstrumentPartAudio {
+                    Pcm = pcm,
+                    Channels = Math.Max(1, response.Channels),
+                    OffsetMs = response.OffsetMs,
+                    DurationMs = response.DurationMs,
+                };
+                return true;
+            } catch (Exception e) {
+                Log.Warning(e, "Instrument worker render failed for track {Track}; marking part failed.", trackNo);
+                return false;
+            } finally {
+                foreach (var path in new[] { requestPath, responsePath, pcmPath }) {
+                    try {
+                        if (File.Exists(path)) {
+                            File.Delete(path);
+                        }
+                    } catch {
+                    }
+                }
+            }
+        }
+
+        public void Dispose() {
+            if (disposed) {
+                return;
+            }
+            disposed = true;
+            try {
+                if (File.Exists(snapshotPath)) {
+                    File.Delete(snapshotPath);
+                }
+            } catch {
+            }
+        }
+    }
+}

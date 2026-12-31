@@ -439,48 +439,67 @@ namespace OpenUtau.Core.Render {
             if (requests.Length == 0 || cancellation.IsCancellationRequested) {
                 return;
             }
-            foreach (var request in requests) {
-                if (cancellation.IsCancellationRequested) {
-                    break;
-                }
-                ulong hash = request.hash;
-                // Already in this planner (pre-render -> playback, repeated export):
-                // no rendering at all.
-                if (planner.TryGetPhrasePcm(request.part, hash, out _)) {
-                    planner.MarkPartComplete(request.part, new ulong[] { hash });
-                    continue;
-                }
-                // Rendered earlier by another pass/planner (playback -> export, or a
-                // new playback pass): publish the cached PCM into this planner.
-                if (InstrumentRenderCache.TryGet(hash, out var cached)) {
+            // Isolate instrument rendering in worker processes when available. A
+            // crashing plug-in only kills the worker; this loop then marks the part
+            // failed and keeps the editor/other tracks alive. Tests/other hosts
+            // without an OpenDaw worker executable keep the in-process path.
+            bool isolationRequested = InstrumentRenderSession.IsAvailable;
+            InstrumentRenderSession? isolation = isolationRequested
+                ? InstrumentRenderSession.TryCreate(project)
+                : null;
+            try {
+                foreach (var request in requests) {
                     if (cancellation.IsCancellationRequested) {
                         break;
                     }
-                    planner.RegisterPcm(request.part, hash, cached.OffsetMs, cached.DurationMs, cached.Channels, cached.Pcm);
-                    planner.MarkPartComplete(request.part, new ulong[] { hash });
-                    NotifyWaveformReady();
-                    continue;
-                }
-                var track = project.tracks[request.trackNo];
-                try {
-                    if (InstrumentRenderer.TryRenderPart(project, track, request.part, out var audio)) {
+                    ulong hash = request.hash;
+                    // Already in this planner (pre-render -> playback, repeated export):
+                    // no rendering at all.
+                    if (planner.TryGetPhrasePcm(request.part, hash, out _)) {
+                        planner.MarkPartComplete(request.part, new ulong[] { hash });
+                        continue;
+                    }
+                    // Rendered earlier by another pass/planner (playback -> export, or a
+                    // new playback pass): publish the cached PCM into this planner.
+                    if (InstrumentRenderCache.TryGet(hash, out var cached)) {
                         if (cancellation.IsCancellationRequested) {
                             break;
                         }
-                        // Cache before publishing: a later export/new pass can reuse it
-                        // even after the planner cache is cleared on stop.
-                        InstrumentRenderCache.Put(hash, audio);
-                        planner.RegisterPcm(request.part, hash, audio.OffsetMs, audio.DurationMs, audio.Channels, audio.Pcm);
+                        planner.RegisterPcm(request.part, hash, cached.OffsetMs, cached.DurationMs, cached.Channels, cached.Pcm);
                         planner.MarkPartComplete(request.part, new ulong[] { hash });
                         NotifyWaveformReady();
-                    } else {
-                        // Empty part, a non-hosted plug-in, or nothing to play.
+                        continue;
+                    }
+                    var track = project.tracks[request.trackNo];
+                    try {
+                        InstrumentPartAudio audio = new InstrumentPartAudio();
+                        // When isolation is available it is mandatory: if the snapshot
+                        // or worker failed we mark the part failed instead of silently
+                        // loading the plug-in in the main process (which could crash it).
+                        bool rendered = isolationRequested
+                            ? isolation != null && isolation.TryRender(request.trackNo, request.part, out audio)
+                            : InstrumentRenderer.TryRenderPart(project, track, request.part, out audio);
+                        if (rendered) {
+                            if (cancellation.IsCancellationRequested) {
+                                break;
+                            }
+                            // Cache before publishing: a later export/new pass can reuse it
+                            // even after the planner cache is cleared on stop.
+                            InstrumentRenderCache.Put(hash, audio);
+                            planner.RegisterPcm(request.part, hash, audio.OffsetMs, audio.DurationMs, audio.Channels, audio.Pcm);
+                            planner.MarkPartComplete(request.part, new ulong[] { hash });
+                            NotifyWaveformReady();
+                        } else {
+                            // Empty part, a non-hosted plug-in, a crashed worker, or nothing to play.
+                            planner.MarkFailed(request.part, hash);
+                        }
+                    } catch (Exception e) {
+                        Log.Error(e, "Failed to render instrument part on track {Track}", request.trackNo);
                         planner.MarkFailed(request.part, hash);
                     }
-                } catch (Exception e) {
-                    Log.Error(e, "Failed to render instrument part on track {Track}", request.trackNo);
-                    planner.MarkFailed(request.part, hash);
                 }
+            } finally {
+                isolation?.Dispose();
             }
         }
 
