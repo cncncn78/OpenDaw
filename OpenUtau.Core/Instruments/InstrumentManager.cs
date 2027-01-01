@@ -502,8 +502,8 @@ namespace OpenUtau.Core.Instruments {
                             StatusDetail = playable ? string.Empty : "unavailable",
                             Description = playable
                                 ? (system
-                                    ? $"SoundFont bank ({info.PresetCount} presets) auto-detected on this PC and synthesized in-process. It stays in its original folder and is not copied into OpenDaw. Uses bank 0 / program 0; notes, velocity and the DYN curve are applied."
-                                    : $"SoundFont bank ({info.PresetCount} presets) installed in the OpenDaw Instruments folder and synthesized in-process. Uses bank 0 / program 0; notes, velocity and the DYN curve are applied.")
+                                    ? $"SoundFont bank ({info.PresetCount} presets) auto-detected on this PC and synthesized in-process. It stays in its original folder and is not copied into OpenDaw. Bank/patch presets are selectable; notes, velocity and the DYN curve are applied."
+                                    : $"SoundFont bank ({info.PresetCount} presets) installed in the OpenDaw Instruments folder and synthesized in-process. Bank/patch presets are selectable; notes, velocity and the DYN curve are applied.")
                                 : (system
                                     ? $"SoundFont bank auto-detected on this PC could not be prepared: {info.Error}"
                                     : $"SoundFont bank in Instruments/SoundFonts could not be prepared: {info.Error}"),

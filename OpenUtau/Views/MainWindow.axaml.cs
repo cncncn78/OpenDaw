@@ -20,6 +20,7 @@ using OpenUtau.App.ViewModels;
 using OpenUtau.Classic;
 using OpenUtau.Core;
 using OpenUtau.Core.Analysis;
+using OpenUtau.Core.Recording;
 using OpenUtau.Core.DiffSinger;
 using OpenUtau.Core.Format;
 using OpenUtau.Core.Ustx;
@@ -36,6 +37,8 @@ namespace OpenUtau.App.Views {
         private readonly KeyModifiers cmdKey =
             OS.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
         private readonly MainWindowViewModel viewModel;
+        private AudioRecorder? audioRecorder;
+        private int recordStartTick;
 
         private readonly ValueGlide hScroll;
         private readonly ValueGlide vScroll;
@@ -1209,6 +1212,48 @@ namespace OpenUtau.App.Views {
             PlayOrPause();
         }
 
+        void OnRecordClicked(object sender, RoutedEventArgs args) {
+            ToggleRecording();
+        }
+
+        async void ToggleRecording() {
+            if (audioRecorder == null) {
+                if (PlaybackManager.Inst.PlayingMaster) {
+                    PlaybackManager.Inst.StopPlayback();
+                }
+                recordStartTick = DocManager.Inst.playPosTick;
+                var recorder = new AudioRecorder();
+                if (!recorder.Start(AudioRecorder.DefaultDirectory, out var error)) {
+                    recorder.Dispose();
+                    await MessageBox.ShowError(this, null, error);
+                    return;
+                }
+                audioRecorder = recorder;
+                RecordButtonText.Text = "■";
+                ToolTip.SetTip(RecordButton, ThemeManager.GetString("tip.playback.recordstop"));
+                Log.Information("Audio recording started at tick {Tick}", recordStartTick);
+                return;
+            }
+            var current = audioRecorder;
+            audioRecorder = null;
+            string? file = current.Stop(out var stopError);
+            current.Dispose();
+            RecordButtonText.Text = "●";
+            ToolTip.SetTip(RecordButton, ThemeManager.GetString("tip.playback.record"));
+            if (file == null) {
+                Log.Warning("Audio recording failed: {Error}", stopError);
+                await MessageBox.ShowError(this, null, string.IsNullOrWhiteSpace(stopError) ? "Recording failed." : stopError);
+                return;
+            }
+            try {
+                viewModel.ImportRecordedAudio(file, recordStartTick);
+                Log.Information("Audio recording imported at tick {Tick}: {File}", recordStartTick, file);
+            } catch (Exception e) {
+                Log.Error(e, "Failed to import recorded audio");
+                await MessageBox.ShowError(this, new MessageCustomizableException("Failed to import recorded audio", "<translate:errors.failed.importaudio>", e));
+            }
+        }
+
         void PlayOrPause() {
             viewModel.PlaybackViewModel.PlayOrPause();
         }
@@ -2202,6 +2247,8 @@ namespace OpenUtau.App.Views {
                     Log.Information("Cache cleared.");
                 }
                 PlaybackManager.Inst.StopPlayback();
+                audioRecorder?.Dispose();
+                audioRecorder = null;
                 Preferences.Default.MainWindowSize.Set(Width, Height, Position.X, Position.Y, (int)WindowState);
                 Preferences.Default.RecoveryPath = string.Empty;
                 Preferences.Save();

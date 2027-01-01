@@ -93,6 +93,17 @@
             </ComboBox>
           </StackPanel>
 
+          <!-- VST3/VST2 plug-in state or preset stored in the project. -->
+          <StackPanel IsVisible="{Binding IsPresetHost}" Spacing="3" Margin="0,4,0,0">
+            <TextBlock Text="Plug-in state / preset (saved in the project)" FontSize="11" Opacity="0.78"/>
+            <TextBlock Text="{Binding InstrumentStateInfo}" TextWrapping="Wrap" FontSize="11" Opacity="0.78"/>
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Button Content="Load preset..." Click="LoadPresetClicked" Padding="8,3" FontSize="11"/>
+              <Button Content="Save preset..." Click="SavePresetClicked" IsEnabled="{Binding HasInstrumentState}" Padding="8,3" FontSize="11"/>
+              <Button Content="Clear state" Click="ClearStateClicked" IsEnabled="{Binding HasInstrumentState}" Padding="8,3" FontSize="11"/>
+            </StackPanel>
+          </StackPanel>
+
           <!-- Native instrument parameters (VST3 / VST2): enumerated from the plug-in,
                stored with the project and applied before rendering. -->
           <Border Height="1" Background="{DynamicResource NeutralAccentBrushSemi}" Margin="0,6,0,2"/>

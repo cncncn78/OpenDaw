@@ -113,6 +113,12 @@ namespace OpenUtau.Core.Ustx {
         public string InstrumentFlags { get; set; } = string.Empty;
         /// <summary>Selected SoundFont preset for an SF2 instrument: "bank:patch" (bank 128 = GM drums). Empty = 0:0.</summary>
         public string InstrumentPreset { get; set; } = string.Empty;
+        /// <summary>
+        /// Base64 plug-in state for VST3/VST2 instruments, saved in the project.
+        /// VST3: raw component state (IComponent::getState). VST2: .fxp/.fxb preset
+        /// image accepted by VST2 SetState. Empty = plug-in defaults.
+        /// </summary>
+        public string InstrumentState { get; set; } = string.Empty;
         /// <summary>Target track number of an effect track (-1 = not chosen yet). Only audio/vocal/instrument tracks are valid targets.</summary>
         public int EffectTargetTrackNo { get; set; } = -1;
         /// <summary>Serial effect chain of an effect track (VST3/VST2 effects and built-in effects).</summary>

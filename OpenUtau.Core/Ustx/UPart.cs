@@ -524,12 +524,23 @@ namespace OpenUtau.Core.Ustx {
         }
 
         public override void BeforeSave(UProject project, UTrack track) {
-            relativePath = Path.GetRelativePath(Path.GetDirectoryName(project.FilePath), FilePath);
+            string? dir = string.IsNullOrEmpty(project.FilePath) ? null : Path.GetDirectoryName(project.FilePath);
+            // Unsaved projects (and the instrument-worker snapshot of one) have no
+            // project folder yet; keep an absolute path instead of throwing.
+            relativePath = string.IsNullOrEmpty(dir) || string.IsNullOrEmpty(FilePath)
+                ? (FilePath ?? string.Empty)
+                : Path.GetRelativePath(dir, FilePath);
         }
 
         public override void AfterLoad(UProject project, UTrack track) {
             try {
-                FilePath = Path.GetFullPath(Path.Combine(Path.GetDirectoryName(project.FilePath), relativePath ?? ""));
+                string rel = relativePath ?? string.Empty;
+                string? dir = string.IsNullOrEmpty(project.FilePath) ? null : Path.GetDirectoryName(project.FilePath);
+                if (Path.IsPathRooted(rel) || string.IsNullOrEmpty(dir)) {
+                    FilePath = Path.GetFullPath(rel);
+                } else {
+                    FilePath = Path.GetFullPath(Path.Combine(dir, rel));
+                }
             } catch {
                 if (string.IsNullOrWhiteSpace(FilePath)) {
                     throw;

@@ -40,5 +40,39 @@ namespace OpenUtau.App.Views {
         void OpenFolderClicked(object? sender, RoutedEventArgs e) {
             viewModel.OpenInstrumentsFolder();
         }
+
+        async void LoadPresetClicked(object? sender, RoutedEventArgs e) {
+            var instrument = viewModel.Instrument;
+            var type = instrument != null && instrument.SourceType == OpenUtau.Core.Instruments.InstrumentSourceType.VST3
+                ? FilePicker.Vst3Preset : FilePicker.Vst2Preset;
+            var file = await FilePicker.OpenFile(this, "dialogs.instrument.loadpreset", type);
+            if (file == null) {
+                return;
+            }
+            if (!viewModel.LoadPresetFile(file, out var error)) {
+                await MessageBox.ShowError(this, null, error);
+            }
+        }
+
+        async void SavePresetClicked(object? sender, RoutedEventArgs e) {
+            var instrument = viewModel.Instrument;
+            bool vst3 = instrument != null && instrument.SourceType == OpenUtau.Core.Instruments.InstrumentSourceType.VST3;
+            var type = vst3 ? FilePicker.Vst3Preset : FilePicker.Vst2Preset;
+            string name = (viewModel.TrackName ?? "preset").Trim();
+            if (name.Length == 0) {
+                name = "preset";
+            }
+            var file = await FilePicker.SaveFile(this, "dialogs.instrument.savepreset", null, name, type);
+            if (file == null) {
+                return;
+            }
+            if (!viewModel.SavePresetFile(file, out var error)) {
+                await MessageBox.ShowError(this, null, error);
+            }
+        }
+
+        void ClearStateClicked(object? sender, RoutedEventArgs e) {
+            viewModel.ClearPresetState();
+        }
     }
 }

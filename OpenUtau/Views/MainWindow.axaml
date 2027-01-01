@@ -334,6 +334,10 @@
                   <Path Fill="{Binding $parent[Window].Foreground}" VerticalAlignment="Center" HorizontalAlignment="Center" Height="18" Width="18"
                         Data="M7.93 4.3a.43.34 0 0 0-.41.25L4.33 13.25a.43.34 0 0 0 .41.45h8.5a.43.34 0 0 0 .41-.45L12.32 9.65l-1.89 1.36c-.09.56-.7 1.02-1.42 1.02-.78 0-1.44-.54-1.44-1.18 0-.64.66-1.18 1.44-1.18.01 0 .02 0 .03 0l2.61-1.85-1.2-3.27a.43.34 0 0 0-.41-.25ZM14.65 6.13a.8.66 0 0 0-.48.16L9.13 9.92a1.17.95 0 0 0-1.17.95 1.17.95 0 0 0 1.17.95 1.17.95 0 0 0 1.16-.9l5.06-3.65a.8.66 0 0 0 .07-.92.8.66 0 0 0-.66-.22Z"/>
                 </ToggleButton>
+                <Button Name="RecordButton" Click="OnRecordClicked" Height="18"
+                        ToolTip.Tip="{DynamicResource tip.playback.record}">
+                  <TextBlock Name="RecordButtonText" Text="●" FontSize="14" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                </Button>
               </StackPanel>
             </Border>
             <Border Classes="playback" Width="72" HorizontalAlignment="Right" Margin="4,0">

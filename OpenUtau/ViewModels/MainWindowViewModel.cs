@@ -339,6 +339,19 @@ namespace OpenUtau.App.ViewModels {
             DocManager.Inst.EndUndoGroup();
         }
 
+        /// <summary>Adds a recorded WAV to a new Audio track at startTick (one undo step).</summary>
+        public void ImportRecordedAudio(string file, int startTick, string? trackName = null) {
+            if (file == null) {
+                return;
+            }
+            var project = DocManager.Inst.Project;
+            var (track, part) = Core.Recording.RecordedAudioImporter.Prepare(project, file, startTick, trackName);
+            DocManager.Inst.StartUndoGroup("command.import.audio");
+            DocManager.Inst.ExecuteCmd(new AddTrackCommand(project, track));
+            DocManager.Inst.ExecuteCmd(new AddPartCommand(project, part));
+            DocManager.Inst.EndUndoGroup();
+        }
+
         public void ImportMidi(string file) {
             if (file == null) {
                 return;

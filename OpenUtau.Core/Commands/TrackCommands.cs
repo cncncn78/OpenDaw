@@ -178,22 +178,27 @@ namespace OpenUtau.Core {
         readonly Dictionary<string, List<UAutomationPoint>> newAutomation;
         readonly string oldPreset;
         readonly string newPreset;
+        readonly string oldState;
+        readonly string newState;
         /// <summary>
         /// Switches the instrument source. Native parameter values, automation
-        /// envelopes and the SoundFont preset belong to the previous instrument, so
-        /// they are cleared (or replaced with newParams/newAutomation/newPreset when
-        /// supplied) and restored on undo.
+        /// envelopes, the SoundFont preset and the stored plug-in state belong to the
+        /// previous instrument, so they are cleared (or replaced with
+        /// newParams/newAutomation/newPreset/newState when supplied) and restored on undo.
         /// </summary>
         public TrackChangeInstrumentCommand(UProject project, UTrack track, string newInstrumentId,
                 IReadOnlyDictionary<string, double>? newParams = null,
                 IReadOnlyDictionary<string, List<UAutomationPoint>>? newAutomation = null,
-                string? newPreset = null) {
+                string? newPreset = null,
+                string? newState = null) {
             this.project = project;
             this.track = track;
             this.newInstrumentId = newInstrumentId ?? string.Empty;
             this.oldInstrumentId = track.InstrumentId ?? string.Empty;
             this.oldPreset = track.InstrumentPreset ?? string.Empty;
             this.newPreset = newPreset ?? string.Empty;
+            this.oldState = track.InstrumentState ?? string.Empty;
+            this.newState = newState ?? string.Empty;
             this.oldParams = track.InstrumentParams == null
                 ? new Dictionary<string, double>()
                 : new Dictionary<string, double>(track.InstrumentParams);
@@ -209,13 +214,30 @@ namespace OpenUtau.Core {
             track.InstrumentParams = new Dictionary<string, double>(newParams);
             track.InstrumentAutomation = InstrumentAutomation.Clone(newAutomation);
             track.InstrumentPreset = newPreset;
+            track.InstrumentState = newState;
         }
         public override void Unexecute() {
             track.InstrumentId = oldInstrumentId;
             track.InstrumentParams = new Dictionary<string, double>(oldParams);
             track.InstrumentAutomation = InstrumentAutomation.Clone(oldAutomation);
             track.InstrumentPreset = oldPreset;
+            track.InstrumentState = oldState;
         }
+    }
+
+    /// <summary>Stores/clears a VST3/VST2 plug-in state or preset image on a track (undoable).</summary>
+    public class TrackChangeInstrumentStateCommand : TrackCommand {
+        readonly string newState;
+        readonly string oldState;
+        public TrackChangeInstrumentStateCommand(UProject project, UTrack track, string newState) {
+            this.project = project;
+            this.track = track;
+            this.newState = newState ?? string.Empty;
+            this.oldState = track.InstrumentState ?? string.Empty;
+        }
+        public override string ToString() => "Change plug-in state";
+        public override void Execute() => track.InstrumentState = newState;
+        public override void Unexecute() => track.InstrumentState = oldState;
     }
 
     /// <summary>Changes the selected SoundFont preset ("bank:patch") of a track.</summary>

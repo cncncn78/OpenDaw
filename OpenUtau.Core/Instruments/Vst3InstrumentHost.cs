@@ -25,6 +25,8 @@ namespace OpenUtau.Core.Instruments {
         public bool IsEffect { get; init; }
         /// <summary>False when moduleinfo.json is missing, in which case the host probes after load.</summary>
         public bool HasModuleInfo { get; init; }
+        /// <summary>CID (32 hex digits) of the Audio Module class from moduleinfo.json; empty when unknown.</summary>
+        public string ClassId { get; init; } = string.Empty;
         public string Error { get; init; } = string.Empty;
     }
 
@@ -74,6 +76,7 @@ namespace OpenUtau.Core.Instruments {
             bool isInstrument = false;
             bool isEffect = false;
             bool hasModuleInfo = false;
+            string classId = string.Empty;
             if (!string.IsNullOrEmpty(moduleInfo) && File.Exists(moduleInfo)) {
                 try {
                     using var doc = JsonDocument.Parse(File.ReadAllText(moduleInfo), new JsonDocumentOptions {
@@ -100,6 +103,9 @@ namespace OpenUtau.Core.Instruments {
                                 continue;
                             }
                             sawAudioClass = true;
+                            if (string.IsNullOrEmpty(classId) && TryGetString(cls, "CID", out var cid) && !string.IsNullOrWhiteSpace(cid)) {
+                                classId = cid.Trim();
+                            }
                             if (cls.TryGetProperty("Sub Categories", out var subs) && subs.ValueKind == JsonValueKind.Array) {
                                 foreach (var sub in subs.EnumerateArray()) {
                                     string s = sub.GetString() ?? string.Empty;
@@ -125,6 +131,7 @@ namespace OpenUtau.Core.Instruments {
                     Vendor = vendor,
                     Version = version,
                     HasModuleInfo = hasModuleInfo,
+                    ClassId = classId,
                     IsInstrument = isInstrument,
                     IsEffect = isEffect,
                     Error = "no Windows x86_64 VST3 binary in bundle",
@@ -137,6 +144,7 @@ namespace OpenUtau.Core.Instruments {
                 Vendor = vendor,
                 Version = version,
                 HasModuleInfo = hasModuleInfo,
+                ClassId = classId,
                 IsInstrument = isInstrument,
                 IsEffect = isEffect,
             };
@@ -484,6 +492,28 @@ namespace OpenUtau.Core.Instruments {
         /// Applies host project timing/expansion state for plug-ins that keep their
         /// own project inside the VST3 state (Instrument X). No-op for other plug-ins.
         /// </summary>
+        /// <summary>
+        /// Applies the plug-in state/preset stored on the track (VST3 component state).
+        /// Returns true when no state is stored or it was applied; a bad/foreign state
+        /// is logged and the plug-in keeps its defaults so rendering never fails.
+        /// </summary>
+        public bool ApplyStoredState(UTrack track) {
+            if (string.IsNullOrWhiteSpace(track.InstrumentState)) {
+                return true;
+            }
+            try {
+                byte[] bytes = Convert.FromBase64String(track.InstrumentState);
+                if (bytes.Length == 0) {
+                    return true;
+                }
+                plugin.SetState(bytes);
+                return true;
+            } catch (Exception e) {
+                Log.Warning(e, "Could not apply stored VST3 state for {Name}; using defaults", Name);
+                return false;
+            }
+        }
+
         public bool ApplyInstrumentState(UProject project, UTrack track) {
             if (!InstrumentXSupport.IsInstrumentXTrack(track)) {
                 return false;
@@ -626,7 +656,8 @@ namespace OpenUtau.Core.Instruments {
         private static string BuildHostCacheKey(UProject project, UTrack track, UInstrument instrument) {
             var sb = new System.Text.StringBuilder(256);
             sb.Append(instrument.Path ?? string.Empty).Append('|').Append(track.InstrumentId ?? string.Empty)
-              .Append('|').Append(track.InstrumentPreset ?? string.Empty).Append('|').Append(project.EndTick);
+              .Append('|').Append(track.InstrumentPreset ?? string.Empty).Append('|').Append(project.EndTick)
+              .Append("|state:").Append(track.InstrumentState ?? string.Empty);
             if (track.InstrumentParams != null) {
                 foreach (var kv in track.InstrumentParams.OrderBy(k => k.Key, StringComparer.Ordinal)) {
                     sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value.ToString("R"));
@@ -724,6 +755,7 @@ namespace OpenUtau.Core.Instruments {
                 }
                 try {
                     host.SetParameters(track.InstrumentParams, instrument);
+                    host.ApplyStoredState(track);
                     host.ApplyInstrumentState(project, track);
                     foreach (var part in chunkParts) {
                         if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs, track.InstrumentAutomation)) {
@@ -758,6 +790,7 @@ namespace OpenUtau.Core.Instruments {
                 }
                 try {
                     host.SetParameters(track.InstrumentParams, instrument);
+                    host.ApplyStoredState(track);
                     host.ApplyInstrumentState(project, track);
                     if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs, track.InstrumentAutomation)) {
                         return false;

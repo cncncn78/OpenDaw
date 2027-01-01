@@ -220,7 +220,9 @@ Do you want to continue by splitting at the nearest position after current playh
   <system:String x:Key="dialogs.trackproperties.phonemizer">Phonemizer</system:String>
   <system:String x:Key="dialogs.trackproperties.renderer">Renderer</system:String>
   <system:String x:Key="dialogs.trackproperties.instrument">Instrument</system:String>
-  <system:String x:Key="dialogs.trackproperties.instrumentFlags">Instrument flags</system:String>
+      <system:String x:Key="dialogs.instrument.loadpreset">Load plug-in preset...</system:String>
+    <system:String x:Key="dialogs.instrument.savepreset">Save plug-in preset...</system:String>
+<system:String x:Key="dialogs.trackproperties.instrumentFlags">Instrument flags</system:String>
   <system:String x:Key="dialogs.trackproperties.noSinger">(No singer)</system:String>
   <system:String x:Key="dialogs.trackproperties.vocalHint">Edit this vocal track's name, color, volume and pan, and choose its singer, phonemizer and renderer. Track type can be swapped to Instrument in place: notes and both sides' settings are kept. Changes are applied together on OK and can be undone; reopen Properties to edit the other kind's fields. A singer's default phonemizer and a compatible renderer are selected automatically when you pick a singer; you can then override them.</system:String>
   <system:String x:Key="dialogs.trackproperties.instrumentHint">Edit this instrument track's name, color, volume and pan, choose the instrument source, and edit its flags. Track type can be swapped to Vocal in place: notes, instrument id/flags and both sides' settings are kept. Changes are applied together on OK and can be undone; reopen Properties to edit the vocal fields. Only the Built-in synths interpret flags, pitch curves and note expressions; hosted VST3 / VST2 / SF2 instruments receive notes, velocity and the DYN curve.</system:String>
@@ -1032,7 +1034,9 @@ General
     Space: Play</system:String>
   <system:String x:Key="tip.notes.zoomx">◀ Scroll here to zoom horizontally ▶</system:String>
   <system:String x:Key="tip.notes.zoomy">Scroll here to zoom vertically ▶</system:String>
-  <system:String x:Key="tip.playback.loop">Loop playback</system:String>
+      <system:String x:Key="tip.playback.record">Record audio to a new Audio track</system:String>
+    <system:String x:Key="tip.playback.recordstop">Stop recording and add the Audio track</system:String>
+<system:String x:Key="tip.playback.loop">Loop playback</system:String>
 
   <system:String x:Key="tracks.add">Add track</system:String>
   <system:String x:Key="tracks.type.audio">Audio</system:String>

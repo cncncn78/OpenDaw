@@ -26,8 +26,9 @@ namespace OpenUtau.Core.Instruments {
     /// way that could alter PCM without changing the hashed inputs.
     /// </summary>
     public static class InstrumentRenderCache {
-        // Bumped in 1.7.9: 1.7.8 changed rendered output (no instrument anchor pitch/PITD, VEL curve) so old 1.7.7/1.7.8 PCM must not be reused.
-        public const int HashVersion = 4;
+        // Bumped in 1.7.11: stored VST3/VST2 plug-in state changes rendered output; version 4
+        // (and earlier) cache entries must not be reused after state persistence lands.
+        public const int HashVersion = 5;
         public const long DefaultMaxBytes = 256L * 1024 * 1024;
         public const long DefaultMaxDiskBytes = 1024L * 1024 * 1024;
 
@@ -113,6 +114,8 @@ namespace OpenUtau.Core.Instruments {
             sb.Append("flags:").Append(track.InstrumentFlags ?? string.Empty).Append('\n');
             // SoundFont preset selection changes the rendered samples.
             sb.Append("preset:").Append(track.InstrumentPreset ?? string.Empty).Append('\n');
+            // VST3/VST2 plug-in state / preset loaded into the project changes the PCM.
+            sb.Append("state:").Append(track.InstrumentState ?? string.Empty).Append('\n');
             // Native instrument parameter values change the PCM, so include them.
             sb.Append("params:");
             if (track.InstrumentParams != null) {

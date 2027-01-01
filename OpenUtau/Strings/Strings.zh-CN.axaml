@@ -218,7 +218,9 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
   <system:String x:Key="dialogs.trackproperties.phonemizer">音素器</system:String>
   <system:String x:Key="dialogs.trackproperties.renderer">渲染器</system:String>
   <system:String x:Key="dialogs.trackproperties.instrument">乐器</system:String>
-  <system:String x:Key="dialogs.trackproperties.instrumentFlags">乐器 Flags</system:String>
+      <system:String x:Key="dialogs.instrument.loadpreset">载入插件预设...</system:String>
+    <system:String x:Key="dialogs.instrument.savepreset">保存插件预设...</system:String>
+<system:String x:Key="dialogs.trackproperties.instrumentFlags">乐器 Flags</system:String>
   <system:String x:Key="dialogs.trackproperties.noSinger">（未选择歌手）</system:String>
   <system:String x:Key="dialogs.trackproperties.vocalHint">修改该人声轨的名称、颜色、音量和声像，并选择歌手、音素器与渲染器。音轨类型可在此直接切换为乐器轨：音符与两侧设置都会保留。按 OK 后统一应用，可撤销；切换类型后重新打开属性即可编辑另一类字段。选择歌手时会自动带入其默认音素器和兼容的渲染器，之后仍可手动覆盖。</system:String>
   <system:String x:Key="dialogs.trackproperties.instrumentHint">修改该乐器轨的名称、颜色、音量和声像，选择乐器音源并编辑 Flags。音轨类型可在此直接切换为人声轨：音符、乐器音源/Flags 与两侧设置都会保留。按 OK 后统一应用，可撤销；切换类型后重新打开属性即可编辑人声字段。只有内置合成器会解释 Flags、音高曲线与音符表情；托管的 VST3 / VST2 / SF2 音源接收音符、力度和 DYN 曲线。</system:String>
@@ -907,7 +909,9 @@ OpenUtau 是一个开源项目, 旨在为 UTAU 用户社区提供现代的用户
     空格键: 播放</system:String>
   <system:String x:Key="tip.notes.zoomx">◀ 鼠标滚轮横向缩放 ▶</system:String>
   <system:String x:Key="tip.notes.zoomy">鼠标滚轮纵向缩放 ▶</system:String>
-  <!--<system:String x:Key="tip.playback.loop">Loop playback</system:String>-->
+  <!--    <system:String x:Key="tip.playback.record">录音（录完自动创建 Audio 轨）</system:String>
+    <system:String x:Key="tip.playback.recordstop">停止录音并生成 Audio 轨</system:String>
+<system:String x:Key="tip.playback.loop">Loop playback</system:String>-->
 
   <system:String x:Key="tracks.add">添加轨道</system:String>
   <system:String x:Key="tracks.type.audio">音频</system:String>

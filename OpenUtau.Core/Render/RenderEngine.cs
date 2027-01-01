@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -221,8 +222,26 @@ namespace OpenUtau.Core.Render {
                 trackOutputs.Add(trackOut);
             }
             var task = Task.Run(() => {
-                RenderRequests(requests, newCancellation, playing: !wait, planner);
-                RenderInstruments(instrumentRequests, cancellationToken, planner);
+                var passWatch = Stopwatch.StartNew();
+                if (!wait) {
+                    // Playback: start with whichever group (vocal phrases or instrument
+                    // parts) has work closest to / covering the playhead, then the other.
+                    // Export keeps the original full-project order.
+                    double playbackMs = project.timeAxis.TickPosToMsPos(startTick);
+                    var orderedInstruments = OrderInstrumentRequestsForPlayback(instrumentRequests, playbackMs);
+                    if (InstrumentsFirstForPlayback(requests, orderedInstruments, playbackMs)) {
+                        RenderInstruments(orderedInstruments, cancellationToken, planner, startTick);
+                        RenderRequests(requests, newCancellation, playing: true, planner);
+                    } else {
+                        RenderRequests(requests, newCancellation, playing: true, planner);
+                        RenderInstruments(orderedInstruments, cancellationToken, planner, startTick);
+                    }
+                } else {
+                    RenderRequests(requests, newCancellation, playing: false, planner);
+                    RenderInstruments(instrumentRequests, cancellationToken, planner);
+                }
+                Log.Information("RenderMixdown pass done in {Ms} ms (playback={Playback}, vocalParts={Vocal}, instrumentParts={Instruments})",
+                    passWatch.ElapsedMilliseconds, !wait, requests.Length, instrumentRequests.Length);
             });
             task.ContinueWith(task => {
                 if (task.IsFaulted && !wait) {
@@ -334,8 +353,12 @@ namespace OpenUtau.Core.Render {
                     }
                     // Instrument parts are quick to synthesize; refreshing them
                     // first also makes their waveform appear while vocals render.
-                    RenderInstruments(PrepareInstrumentRequests(), cancellationToken, planner);
+                    // Order them by the same focus/playhead priority as phrases.
+                    var preWatch = Stopwatch.StartNew();
+                    RenderInstruments(OrderInstrumentRequestsForPreRender(PrepareInstrumentRequests()), cancellationToken, planner,
+                        focusTick >= 0 ? focusTick : -1);
                     RenderRequests(PrepareRequests(), newCancellation, false, planner);
+                    Log.Information("PreRender pass done in {Ms} ms (focusTick={FocusTick})", preWatch.ElapsedMilliseconds, focusTick);
                 } catch (Exception e) {
                     if (!newCancellation.IsCancellationRequested) {
                         Log.Error(e, "Failed to pre-render.");
@@ -435,10 +458,17 @@ namespace OpenUtau.Core.Render {
         /// Failures mark the slot failed so one bad instrument can never stall the
         /// transport.
         /// </summary>
-        private void RenderInstruments(InstrumentPartRequest[] requests, CancellationToken cancellation, MixPlanner planner) {
+        private void RenderInstruments(InstrumentPartRequest[] requests, CancellationToken cancellation, MixPlanner planner, int priorityStartTick = -1) {
             if (requests.Length == 0 || cancellation.IsCancellationRequested) {
                 return;
             }
+            double priorityMs = priorityStartTick >= 0 ? project.timeAxis.TickPosToMsPos(priorityStartTick) : -1;
+            if (priorityMs >= 0) {
+                requests = OrderInstrumentRequestsForPlayback(requests, priorityMs);
+            }
+            var passWatch = Stopwatch.StartNew();
+            Log.Information("Instrument render pass start (playbackTick={Tick}, requests={Count}, priorityMs={Ms})",
+                priorityStartTick, requests.Length, priorityMs);
             // Isolate instrument rendering in worker processes when available. A
             // crashing plug-in only kills the worker; this loop then marks the part
             // failed and keeps the editor/other tracks alive. Tests/other hosts
@@ -489,6 +519,21 @@ namespace OpenUtau.Core.Render {
                                 }
                             }
                             if (missing.Count > 0) {
+                                if (priorityMs >= 0 && missing.Count > 1) {
+                                    // Render the chunk covering / nearest the playhead first;
+                                    // completed chunks are cached even if the pass is cancelled.
+                                    missing = missing
+                                        .Select((ci, order) => (ci, order))
+                                        .OrderBy(x => RenderPriority.PlaybackBucket(
+                                            project.timeAxis.TickPosToMsPos(request.part.position + chunkPlan[x.ci].StartTick),
+                                            project.timeAxis.TickPosToMsPos(request.part.position + chunkPlan[x.ci].EndTick), priorityMs))
+                                        .ThenBy(x => RenderPriority.PlaybackDistance(
+                                            project.timeAxis.TickPosToMsPos(request.part.position + chunkPlan[x.ci].StartTick),
+                                            project.timeAxis.TickPosToMsPos(request.part.position + chunkPlan[x.ci].EndTick), priorityMs))
+                                        .ThenBy(x => x.order)
+                                        .Select(x => x.ci)
+                                        .ToList();
+                                }
                                 if (isolationRequested && isolation == null) {
                                     isolation = InstrumentRenderSession.TryCreate(project);
                                 }
@@ -518,49 +563,69 @@ namespace OpenUtau.Core.Render {
                         if (isolationRequested && isolation == null) {
                             isolation = InstrumentRenderSession.TryCreate(project);
                         }
-                        InstrumentPartAudio audio = new InstrumentPartAudio();
+                                    InstrumentPartAudio audio = new InstrumentPartAudio();
                         // When isolation is available it is mandatory: if the snapshot
                         // or worker failed we mark the part failed instead of silently
                         // loading the plug-in in the main process (which could crash it).
                         bool rendered = isolationRequested
                             ? isolation != null && isolation.TryRender(request.trackNo, request.part, out audio)
                             : InstrumentRenderer.TryRenderPart(project, track, request.part, out audio);
-                        if (rendered) {
+                                    if (rendered) {
+                            // Cache before checking cancellation: a pass cancelled while the
+                            // worker/plugin was rendering must keep the completed PCM for the
+                            // next playback/pre-render instead of throwing the work away.
+                            InstrumentRenderCache.Put(hash, audio);
                             if (cancellation.IsCancellationRequested) {
                                 break;
                             }
-                            // Cache before publishing: a later export/new pass can reuse it
-                            // even after the planner cache is cleared on stop.
-                            InstrumentRenderCache.Put(hash, audio);
                             planner.RegisterPcm(request.part, hash, audio.OffsetMs, audio.DurationMs, audio.Channels, audio.Pcm);
                             planner.MarkPartComplete(request.part, new ulong[] { hash });
-                            NotifyWaveformReady();
+                                            NotifyWaveformReady();
+                            Log.Information("Instrument part rendered track={Track} part={Part} hash={Hash:x16} ms={Ms}",
+                                request.trackNo, request.part.name, hash, passWatch.ElapsedMilliseconds);
                         } else {
                             // Empty part, a non-hosted plug-in, a crashed worker, or nothing to play.
                             planner.MarkFailed(request.part, hash);
                         }
                     } catch (Exception e) {
-                        Log.Error(e, "Failed to render instrument part on track {Track}", request.trackNo);
+                                    Log.Error(e, "Failed to render instrument part on track {Track}", request.trackNo);
                         planner.MarkFailed(request.part, hash);
                     }
                 }
             } finally {
                 isolation?.Dispose();
+                Log.Information("Instrument render pass done in {Ms} ms (playbackTick={Tick})", passWatch.ElapsedMilliseconds, priorityStartTick);
             }
         }
 
+        static int waveformNotifyPending;
+
         /// <summary>
-        /// Notify on the UI scheduler: ExecuteCmd logs a warning when called from
-        /// the render thread, and the waveform projection must be invalidated on
-        /// the UI thread anyway.
+        /// Execute a notification on the UI scheduler. ExecuteCmd logs a warning when
+        /// called from the render thread, so every render-thread notification is
+        /// dispatched here; the UI-thread work itself is unchanged.
         /// </summary>
-        private static void NotifyWaveformReady() {
+        private static void DispatchUi(Action action) {
             var uiScheduler = DocManager.Inst.MainScheduler;
-            if (uiScheduler != null) {
-                Task.Factory.StartNew(
-                    () => DocManager.Inst.ExecuteCmd(new WaveformReadyNotification()),
-                    CancellationToken.None, TaskCreationOptions.None, uiScheduler);
+            if (uiScheduler == null) {
+                // Headless test hosts have no UI thread; ExecuteCmd is not safe there.
+                return;
             }
+            Task.Factory.StartNew(action, CancellationToken.None, TaskCreationOptions.None, uiScheduler);
+        }
+
+        /// <summary>Coalesced waveform-ready notification: at most one post in flight.</summary>
+        private static void NotifyWaveformReady() {
+            if (DocManager.Inst.MainScheduler == null) {
+                return;
+            }
+            if (Interlocked.Exchange(ref waveformNotifyPending, 1) == 1) {
+                return;
+            }
+            DispatchUi(() => {
+                Interlocked.Exchange(ref waveformNotifyPending, 0);
+                DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+            });
         }
 
         private void RenderRequests(
@@ -672,14 +737,14 @@ namespace OpenUtau.Core.Render {
                         phrase.renderer.SupportsRealCurve &&
                         coverageRanges.TryGetValue(request.part, out var ranges) &&
                         ranges.Count > 0) {
-                        DocManager.Inst.ExecuteCmd(new RealCurveCoverageNotification(request.part, ranges));
+                        DispatchUi(() => DocManager.Inst.ExecuteCmd(new RealCurveCoverageNotification(request.part, ranges)));
                     }
-                    DocManager.Inst.ExecuteCmd(new PartRenderedNotification(request.part));
+                    DispatchUi(() => DocManager.Inst.ExecuteCmd(new PartRenderedNotification(request.part)));
                 }
             }
             progress.Clear();
             // Immediate final refresh once the pass is done.
-            DocManager.Inst.ExecuteCmd(new WaveformReadyNotification());
+            NotifyWaveformReady();
         }
 
         private RealCurveUpdate[]? PublishRealCurveUpdates(UVoicePart part, RenderPhrase phrase) {
@@ -689,7 +754,7 @@ namespace OpenUtau.Core.Render {
             try {
                 var updates = RealCurveUpdater.LoadPhraseUpdates(part, phrase);
                 if (updates.Length > 0) {
-                    DocManager.Inst.ExecuteCmd(new RealCurvesUpdatedNotification(part, updates));
+                    DispatchUi(() => DocManager.Inst.ExecuteCmd(new RealCurvesUpdatedNotification(part, updates)));
                     return updates;
                 }
             } catch (Exception e) {
@@ -708,7 +773,7 @@ namespace OpenUtau.Core.Render {
             try {
                 var updates = RealCurveUpdater.BuildUpdates(part, phrase, realCurves);
                 if (updates.Length > 0) {
-                    DocManager.Inst.ExecuteCmd(new RealCurvesUpdatedNotification(part, updates));
+                    DispatchUi(() => DocManager.Inst.ExecuteCmd(new RealCurvesUpdatedNotification(part, updates)));
                     return updates;
                 }
             } catch (Exception e) {
@@ -730,6 +795,69 @@ namespace OpenUtau.Core.Render {
                     ranges.Add((update.startTick, update.endTick));
                 }
             }
+        }
+
+        internal static InstrumentPartRequest[] OrderInstrumentRequestsForPlayback(InstrumentPartRequest[] requests, double playbackStartMs) {
+            return requests
+                .Select((request, index) => (request, index))
+                .OrderBy(item => RenderPriority.PlaybackBucket(
+                    item.request.offsetMs, item.request.offsetMs + item.request.estimatedLengthMs, playbackStartMs))
+                .ThenBy(item => RenderPriority.PlaybackDistance(
+                    item.request.offsetMs, item.request.offsetMs + item.request.estimatedLengthMs, playbackStartMs))
+                .ThenBy(item => item.index)
+                .Select(item => item.request)
+                .ToArray();
+        }
+
+        private InstrumentPartRequest[] OrderInstrumentRequestsForPreRender(InstrumentPartRequest[] requests) {
+            if (focusPart == null && focusTick < 0) {
+                return requests;
+            }
+            var axis = project.timeAxis;
+            return requests
+                .Select((request, index) => (request, index))
+                .OrderBy(item => {
+                    double startMs = item.request.offsetMs;
+                    double endMs = item.request.offsetMs + item.request.estimatedLengthMs;
+                    bool isPriority = focusPart != null && ReferenceEquals(item.request.part, focusPart);
+                    bool overlaps = focusTick >= 0 &&
+                        axis.TickPosToMsPos(item.request.part.position) <= axis.TickPosToMsPos(focusTick) &&
+                        axis.TickPosToMsPos(item.request.part.position + item.request.part.Duration) > axis.TickPosToMsPos(focusTick);
+                    bool after = focusTick < 0 || endMs > axis.TickPosToMsPos(focusTick);
+                    return RenderPriority.PreRenderBucket(isPriority, overlaps, after);
+                })
+                .ThenBy(item => focusTick >= 0
+                    ? RenderPriority.PlaybackDistance(item.request.offsetMs, item.request.offsetMs + item.request.estimatedLengthMs, axis.TickPosToMsPos(focusTick))
+                    : 0)
+                .ThenBy(item => item.index)
+                .Select(item => item.request)
+                .ToArray();
+        }
+
+        private static (int bucket, double distance) PlaybackKey(double startMs, double endMs, double playbackMs) {
+            return (RenderPriority.PlaybackBucket(startMs, endMs, playbackMs),
+                RenderPriority.PlaybackDistance(startMs, endMs, playbackMs));
+        }
+
+        private static bool InstrumentsFirstForPlayback(RenderPartRequest[] vocalRequests, InstrumentPartRequest[] instrumentRequests, double playbackMs) {
+            if (instrumentRequests.Length == 0) {
+                return false;
+            }
+            if (vocalRequests.Length == 0) {
+                return true;
+            }
+            (int bucket, double distance) vocalKey = (int.MaxValue, double.MaxValue);
+            foreach (var request in vocalRequests) {
+                for (int i = 0; i < request.phrases.Length; ++i) {
+                    var key = PlaybackKey(request.phraseOffsetMs[i], request.phraseOffsetMs[i] + request.phraseEstimatedLengthMs[i], playbackMs);
+                    if (key.bucket < vocalKey.bucket || (key.bucket == vocalKey.bucket && key.distance < vocalKey.distance)) {
+                        vocalKey = key;
+                    }
+                }
+            }
+            var instrumentKey = PlaybackKey(instrumentRequests[0].offsetMs, instrumentRequests[0].offsetMs + instrumentRequests[0].estimatedLengthMs, playbackMs);
+            return instrumentKey.bucket < vocalKey.bucket ||
+                (instrumentKey.bucket == vocalKey.bucket && instrumentKey.distance <= vocalKey.distance);
         }
 
         private (RenderPhrase phrase, double offsetMs, double estimatedLengthMs, RenderPartRequest request)[] OrderForPlayback(

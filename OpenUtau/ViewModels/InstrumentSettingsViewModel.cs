@@ -34,6 +34,12 @@ namespace OpenUtau.App.ViewModels {
         public bool HasParameters => Parameters.Count > 0;
         [Reactive] public partial string ParameterStatus { get; set; } = string.Empty;
 
+        /// <summary>VST3/VST2 plug-in state/preset stored in the project (UTrack.InstrumentState).</summary>
+        [Reactive] public partial bool IsPresetHost { get; private set; }
+        [Reactive] public partial bool HasInstrumentState { get; private set; }
+        [Reactive] public partial string InstrumentStateInfo { get; private set; } = string.Empty;
+        private string pendingState = string.Empty;
+
         /// <summary>SoundFont presets (bank:patch) for the selected SF2 instrument.</summary>
         public ObservableCollection<SoundFontPresetInfo> Presets { get; } = new ObservableCollection<SoundFontPresetInfo>();
         public bool IsSoundFont => Instrument?.SourceType == InstrumentSourceType.SoundFont;
@@ -92,7 +98,7 @@ namespace OpenUtau.App.ViewModels {
                 InstrumentSourceType.VST =>
                     "Hosted VST2 instrument (PluginUI.Host): notes, velocity (VEL / drawable VEL curve) and the native parameters below are sent as MIDI/parameter changes; the DYN curve is applied to its stereo output. VST2 has no per-note tuning or pitch curve; anchor pitch / PITD is not available on instrument tracks and UTAU flags affect only the Built-in synths.",
                 InstrumentSourceType.SoundFont =>
-                    "Hosted SoundFont bank (MeltySynth): bank 0 / program 0 is synthesized in-process from the .sf2; notes, velocity (VEL / drawable VEL curve) and the DYN curve are applied. Preset selection, anchor pitch / PITD and UTAU flags are not applied to SF2; instrument tracks do not expose anchor pitch / PITD.",
+                    "Hosted SoundFont bank (MeltySynth): bank 0 / program 0 is synthesized in-process from the .sf2; notes, velocity (VEL / drawable VEL curve) and the DYN curve are applied. Bank/patch preset selection, notes, VEL/DYN are applied to SF2; anchor pitch / PITD and UTAU flags are not applied and instrument tracks do not expose anchor pitch / PITD.",
                 _ => string.Empty,
             };
 
@@ -139,6 +145,7 @@ namespace OpenUtau.App.ViewModels {
             }
             originalInstrumentId = track.InstrumentId ?? string.Empty;
             originalPreset = track.InstrumentPreset ?? string.Empty;
+            pendingState = track.InstrumentState ?? string.Empty;
             storedInstrumentParams = track.InstrumentParams == null
                 ? new Dictionary<string, double>()
                 : new Dictionary<string, double>(track.InstrumentParams);
@@ -147,10 +154,12 @@ namespace OpenUtau.App.ViewModels {
                 if (instrument != null) {
                     RaiseInstrumentProperties();
                     if (!initializing) {
-                        // A different instrument brings different native parameters
-                        // and a different SoundFont preset list.
+                        // A different instrument brings different native parameters,
+                        // SoundFont presets and a different VST state/preset.
+                        pendingState = string.Empty;
                         LoadInstrumentParameters();
                         LoadPresets();
+                        UpdateInstrumentStateInfo();
                     }
                 }
             });
@@ -180,6 +189,32 @@ namespace OpenUtau.App.ViewModels {
             initializing = false;
             LoadInstrumentParameters();
             LoadPresets();
+            UpdateInstrumentStateInfo();
+        }
+
+        private void UpdateInstrumentStateInfo() {
+            InstrumentStateInfo = OpenUtau.Core.Instruments.InstrumentPresetService.StateSummary(pendingState);
+            IsPresetHost = OpenUtau.Core.Instruments.InstrumentPresetService.SupportsState(Instrument);
+            HasInstrumentState = !string.IsNullOrWhiteSpace(pendingState);
+        }
+
+        /// <summary>Loads a .vstpreset / .fxp / .fxb into the pending track state (applied on OK).</summary>
+        public bool LoadPresetFile(string file, out string error) {
+            if (!OpenUtau.Core.Instruments.InstrumentPresetService.TryLoadPreset(Instrument, file, out var state, out error)) {
+                return false;
+            }
+            pendingState = state;
+            UpdateInstrumentStateInfo();
+            return true;
+        }
+
+        public bool SavePresetFile(string file, out string error) {
+            return OpenUtau.Core.Instruments.InstrumentPresetService.TrySavePreset(Instrument, pendingState, file, out error);
+        }
+
+        public void ClearPresetState() {
+            pendingState = string.Empty;
+            UpdateInstrumentStateInfo();
         }
 
         private readonly string originalPreset;
@@ -385,9 +420,12 @@ namespace OpenUtau.App.ViewModels {
                 : isInstrumentX ? (SelectedInstrumentXPreset ?? string.Empty) : string.Empty;
             string oldPreset = Track.InstrumentPreset ?? string.Empty;
             bool presetChanged = instrumentChanged || ((IsSoundFont || isInstrumentX) && !string.Equals(newPreset, oldPreset, StringComparison.Ordinal));
+            string newState = pendingState;
+            string oldState = Track.InstrumentState ?? string.Empty;
+            bool stateChanged = instrumentChanged || !string.Equals(newState, oldState, StringComparison.Ordinal);
 
             if (!typeChanged && !flagsChanged && !nameChanged && !colorChanged && !volumeChanged && !panChanged
-                && !instrumentChanged && !parametersChanged && !presetChanged) {
+                && !instrumentChanged && !parametersChanged && !presetChanged && !stateChanged) {
                 return;
             }
             DocManager.Inst.StartUndoGroup("command.track.setting");
@@ -402,13 +440,16 @@ namespace OpenUtau.App.ViewModels {
                     DocManager.Inst.ExecuteCmd(new ChangeTrackColorCommand(project, Track, SelectedColor!.Name));
                 }
                 if (instrumentChanged) {
-                    DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentCommand(project, Track, Instrument!.Id, newParams, null, newPreset));
+                    DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentCommand(project, Track, Instrument!.Id, newParams, null, newPreset, newState));
                 } else {
                     if (parametersChanged) {
                         DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentParamsCommand(project, Track, newParams));
                     }
                     if (presetChanged) {
                         DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentPresetCommand(project, Track, newPreset));
+                    }
+                    if (stateChanged) {
+                        DocManager.Inst.ExecuteCmd(new TrackChangeInstrumentStateCommand(project, Track, newState));
                     }
                 }
                 if (flagsChanged) {
@@ -429,7 +470,7 @@ namespace OpenUtau.App.ViewModels {
             if (typeChanged) {
                 MessageBus.Current.SendMessage(new PianorollRefreshEvent("Part"));
             }
-            if (typeChanged || instrumentChanged || flagsChanged || parametersChanged || presetChanged || nameChanged || colorChanged) {
+            if (typeChanged || instrumentChanged || flagsChanged || parametersChanged || presetChanged || stateChanged || nameChanged || colorChanged) {
                 DocManager.Inst.ExecuteCmd(new PreRenderNotification());
             }
         }

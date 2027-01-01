@@ -148,6 +148,27 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
+        /// <summary>
+        /// Applies the .fxp/.fxb state stored on the track before rendering. A bad or
+        /// foreign preset is logged and ignored so the plug-in keeps its defaults.
+        /// </summary>
+        public bool ApplyStoredState(UTrack track) {
+            if (string.IsNullOrWhiteSpace(track.InstrumentState)) {
+                return true;
+            }
+            try {
+                byte[] bytes = Convert.FromBase64String(track.InstrumentState);
+                if (bytes.Length == 0) {
+                    return true;
+                }
+                plugin.SetState(bytes);
+                return true;
+            } catch (Exception e) {
+                Log.Warning(e, "Could not apply stored VST2 preset for {Name}; using defaults", Name);
+                return false;
+            }
+        }
+
         /// <summary>Renders the part to interleaved stereo float32 frames.</summary>
         public bool Render(UProject project, UVoicePart part, out float[] pcm, out int frames, out double offsetMs, IReadOnlyDictionary<string, List<UAutomationPoint>>? automation = null) {
             pcm = Array.Empty<float>();
@@ -414,6 +435,7 @@ namespace OpenUtau.Core.Instruments {
                 }
                 try {
                     host.SetParameters(track.InstrumentParams, instrument);
+                    host.ApplyStoredState(track);
                     if (!host.Render(project, part, out var pcm, out int frames, out double offsetMs, track.InstrumentAutomation)) {
                         return false;
                     }

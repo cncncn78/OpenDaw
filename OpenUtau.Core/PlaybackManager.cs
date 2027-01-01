@@ -272,6 +272,8 @@ namespace OpenUtau.Core {
         CancellationTokenSource exportCancellation;
         UVoicePart preRenderFocusPart;
         int preRenderFocusTick = -1;
+        DateTime playbackStartWallTime;
+        bool playbackFirstReadyLogged;
 
         // Active playback range captured when playback starts. Its end remains a stop
         // boundary even when looping is disabled.
@@ -448,6 +450,8 @@ namespace OpenUtau.Core {
             this.startMs = startMs;
             metronomeEngine.StartPlayback(DocManager.Inst.Project.timeAxis, StartTick);
             var start = TimeSpan.FromMilliseconds(startMs);
+            playbackStartWallTime = DateTime.UtcNow;
+            playbackFirstReadyLogged = false;
             Log.Information($"StartPlayback at {start}");
             masterMix = masterAdapter;
             AudioOutput.Stop();
@@ -466,6 +470,7 @@ namespace OpenUtau.Core {
                     }, CancellationToken.None, TaskCreationOptions.None, DocManager.Inst.MainScheduler);
 
                     RenderEngine engine = new RenderEngine(project, startTick: tick, endTick: endTick, trackNo: trackNo);
+                    Log.Information("Playback render request startTick={Tick} endTick={EndTick} trackNo={TrackNo}", tick, endTick, trackNo);
                     var result = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref renderCancellation, wait: false, applyMixFx: true, planner: MixPlanner);
                     playbackMix = new PlaybackMix(result.Item1, metronomeEngine);
                     var playbackAdapter = new MasterAdapter(playbackMix);
@@ -493,6 +498,10 @@ namespace OpenUtau.Core {
 
         public void UpdatePlayPos() {
             if (AudioOutput != null && AudioOutput.PlaybackState == PlaybackState.Playing && PlayingMaster && masterMix != null) {
+                if (!playbackFirstReadyLogged && !masterMix.IsWaiting) {
+                    playbackFirstReadyLogged = true;
+                    Log.Information("Playback first audio ready in {Ms:F0} ms after StartPlayback", (DateTime.UtcNow - playbackStartWallTime).TotalMilliseconds);
+                }
 
                 double ms = (AudioOutput.GetPosition() / sizeof(float) - masterMix.Waited / 2) * 1000.0 / 44100;
                 int tick = DocManager.Inst.Project.timeAxis.MsPosToTickPos(startMs + ms);

@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出；人声保留音块 pitch 与 PITD 曲线编辑，乐器轨不提供锚点音高/PITD。
 
-**版本**：OpenDaw 1.7.10（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.7.11（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.7.10)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.7.11)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -47,7 +47,8 @@
   - 内置合成器和 SoundFont 不受影响；选择器不再出现 `VST3 Effect` / `not an instrument` 条目；无法读取的 VST 模块进入 `ScanErrors` 并记日志，不再作为损坏的“乐器”显示。
   - 本机实测：系统自动识别从 10 项降到 **4 项**：`AGML`、`VOCALOID VSTi`、`XStudio Bridge`、`Ample Guitar M Lite`；`Auburn Sounds Graillon 3`（Fx）、`Vocoflex`、`VOCALOIDBridge`（OnlyARA）、SynthV 系列（加载失败/超时）均被过滤；扫描约 3.1 秒。`XStudio Bridge` 保留是因为其 VST3 工厂类报告 `VstInstrument`（桥接乐器，不是效果器）。
 - **SoundFont 预设选择（1.6.5，摘取 PR #1 能力）**：SoundFont 乐器现在可在 Instrument 属性对话框的 **SoundFont preset (bank:patch)** 下拉框选择预设（bank 0–127 旋律、bank 128 GM 打击乐；MeltySynth 通过 MIDI Bank Select/Program Change 选择）。预设元数据与预设列表按 文件+时间戳 缓存，不再重复解析大 SF2；`instrument_preset` 存入轨道 `.odpx`，只保存非默认值也可（空 = 0:0）；预设计入乐器渲染缓存 hash；切换乐器会清空旧预设、撤销可恢复；预设修改可撤销（`TrackChangeInstrumentPresetCommand`）；渲染时按预设的 bank/program 选择通道音色（打击乐走 GM 通道 10）。
-- **1.7.9 补漏（1.7.10）**：① **真正修正 `InstrumentSettingsViewModel` 乐器属性提示**（1.7.9 因原文含损坏字符导致替换未生效；现已改为不再教用户在乐器轨画 PITD/锚点，说明 VEL 是可画曲线、在音符起点采样，DYN 为输出电平，三类托管音源提示同步更新）；② 顶部 **Batch** 菜单也按 `NoteBatchEditPolicy` 过滤（乐器轨不再显示 BakePitch/LoadRenderedPitch/ResetPitchBends/AutoLegato/FixOverlap 等；右键菜单此前已过滤）；③ 删除 `InstrumentRenderer.EvaluatePitchPoints` 死代码；更新 `InstrumentTrackUiTest` 过时注释。构建通过；未改渲染语义（缓存版本保持 4）。仍建议完成全量 UI/集成测试后再做 IX/A/B（见路线建议）。
+- **播放调度 + VST 状态/预设 + 录音（1.7.11）**：① **播放/渲染响应 Step 1**——播放 pass 先比较声乐短语与乐器分片的播放头优先级，先渲染覆盖/最近播放头的一组；乐器分片与缺失 chunk 按 `RenderPriority`（PlaybackBucket/Distance）排序，chunk 缓存按块保存；新增 `RenderMixdown`/`PreRender`/`Playback first audio ready` 计时日志；渲染线程的 `RealCurvesUpdated`/`RealCurveCoverage`/`PartRendered`/`WaveformReady` 通知统一投递到 UI 调度器并合并 WaveformReady（不再刷 `not on main thread` 警告）；被取消的整分片渲染在中断前先写缓存，已完成 PCM 不丢失。**Step 2（chunk 级 slot 提前开播/并行 worker）尚未做**。② **VST 插件状态/预设持久化**——`UTrack.InstrumentState`（base64）随 `.odpx` 保存并计入渲染 hash（`HashVersion` 4→5）；`Vst3InstrumentHost` 在渲染前 `SetState`，VST2 在渲染前 `SetState`（`.fxp`/`.fxb`）；属性对话框新增“载入预设/保存预设/清除状态”，支持 `.vstpreset`（VST3，`PluginUI.Host.Vst3.VstPreset` 读写 Comp 状态并按 moduleinfo CID 校验）与 `.fxp`/`.fxb`（VST2）；状态变更/换乐器清空与撤销通过 `TrackChangeInstrumentStateCommand`/`TrackChangeInstrumentCommand`；`InstrumentPresetService` 封装预设读写。**插件编辑器窗口仍未实现**。③ **录音→Audio 轨**——播放控制栏新增录音按钮：录制默认输入设备（44.1 kHz/16-bit/立体声 WAV，存 `<数据目录>/Recordings`）；再次点击停止并自动新建 Audio 轨 + `UWavePart`，起点为开始录音时的播放头 tick，可撤销；`AudioRecorder`/`RecordedAudioImporter` 在 Core，`MainWindowViewModel.ImportRecordedAudio` 入轨；**未做输入设备选择/录音监听**，低权限环境无硬件录音实测（入轨逻辑有单测）。
+- **1.7.9 补漏（1.7.10）**- **1.7.9 补漏（1.7.10）**：① **真正修正 `InstrumentSettingsViewModel` 乐器属性提示**（1.7.9 因原文含损坏字符导致替换未生效；现已改为不再教用户在乐器轨画 PITD/锚点，说明 VEL 是可画曲线、在音符起点采样，DYN 为输出电平，三类托管音源提示同步更新）；② 顶部 **Batch** 菜单也按 `NoteBatchEditPolicy` 过滤（乐器轨不再显示 BakePitch/LoadRenderedPitch/ResetPitchBends/AutoLegato/FixOverlap 等；右键菜单此前已过滤）；③ 删除 `InstrumentRenderer.EvaluatePitchPoints` 死代码；更新 `InstrumentTrackUiTest` 过时注释。构建通过；未改渲染语义（缓存版本保持 4）。仍建议完成全量 UI/集成测试后再做 IX/A/B（见路线建议）。
 - **1.7.8 回归修复（1.7.9）**：① **缓存版本号 3→4**——1.7.8 改变了渲染结果（乐器轨去掉 PITD/锚点、VEL 曲线生效），但 hash 版本仍是 3，旧 1.7.7/1.7.8 磁盘缓存可能复用旧音频导致“改完没效果”；现在版本升到 4，旧 3 版条目自动忽略/淘汰，并新增旧版本条目忽略测试；旧工程如仍听到旧弯音可先“清除缓存”。② 乐器轨 `IsExpSupported` 改为按乐器钢琴卷帘描述符判定，避免从人声轨转来的旧渲染器误报 VEL 不支持；③ 乐器轨隐藏 `R`/`I` 切换音高/最终音高快捷键与锚点 hover 手形光标；④ 修正 README 中仍教用户画 PITD/锚点、以及“三种轨道/旧测试清单”的过时表述（乐器属性提示的原文含损坏字符，1.7.9 未匹配成功，已在 1.7.10 真正补齐）。`InstrumentVelocityCurveTest` 3、`InstrumentExpressionPolicyTest` 7、`NoteBatchEditPolicyTest` 4、`InstrumentDiskCacheTest` 4、`InstrumentChunkTest` 5、`InstrumentXSupportTest` 5 通过。
 - **乐器轨：删除锚点音高 + VEL 可绘制曲线（1.7.8）**：① **锚点音高/手绘音高从乐器轨移除**——`PITD` 曲线不再出现在乐器轨表达式列表；内置乐器渲染器不再应用 `PITD` 曲线和音符锚点（`EvaluatePitchPoints` 不再参与），音高只由 `tone + tuning + SHFT` 等音高表情决定；钢琴卷帘对乐器轨隐藏音高锚点工具/手绘音高工具、音高曲线显示/最终音高显示、Pitch Overwrite、音高锚点锁定、BakePitch/LoadRenderedPitch/ResetPitchBends；VST3/VST2/SF2 本来就不支持。② **VEL 变成可画曲线**——乐器轨的钢琴卷帘把 `VEL` 作为可绘制曲线通道（0–200，默认 100；`GetPianoRollDescriptor` 返回 Curve 描述符），Note Properties 仍保留每音符 VEL 数值属性；内置/VST3/VST2/SF2 渲染器在音符起点读取 VEL 曲线（有曲线点优先，否则回退每音符 VEL，否则 100），DYN 仍是后级电平曲线。`InstrumentVelocityCurveTest` 3、`InstrumentExpressionPolicyTest` 7、`NoteBatchEditPolicyTest` 4 通过；缓存/分块/隔离测试保持通过。
 - **乐器渲染进一步加速（1.7.7，参考开源 DAW 的常驻插件/冻结缓存思路）**：① **常驻 worker daemon**——乐器渲染 worker 不再随每次渲染 pass 销毁，而由整个编辑器进程共享；每次 pass 的工程快照文件变化时 worker 只重新解析快照，进程不重启。② **VST3 插件实例缓存（worker 内）**——同一乐器/音色/参数/曲速/拍号状态下，VST3（含 IX）宿主实例在分块、分片、多次渲染 pass 之间复用（按状态 key 缓存，最多 8 个，LRU 淘汰），不再每次编辑/重放都重新初始化插件。③ **延迟快照**——全部分片/块命中内存或磁盘缓存时不再写工程快照、不启动 worker。④ 仍保留原生崩溃隔离：worker 崩溃只失败当前请求，下一个请求自动重启 worker。**参考**：Tracktion Engine 的常驻插件图/冻结缓存（`FreezePoint`）与离线 `Renderer`、Ardour 常驻 `Processor` 链、LMMS 常驻乐器实例、JUCE `ARAHostModel`/Tracktion `plugins/ARA` 的 ARA2 宿主实现。**ARA Bridge 未在本版完成**：OpenDaw 仍是纯 .NET/VST3 宿主，未实现 ARA2 宿主（文档控制器、音频访问、播放区间/transport 同步、ARA 插件加载）；Tracktion/JUCE/Ardour 的 ARA 宿主都是原生 C++ 大子系统，1.7.x 无法塞入；**IX 目前仍不出声**，需要后续专门做原生 ARA/transport 宿主（建议作为一个大版本计划）。
@@ -66,7 +67,7 @@
 - **MIDI 导入自动映射 GM 乐器（1.6.6，摘取 PR #1 能力）**：通过“打开工程”导入 `.mid` 时，带 ProgramChange（以及 Bank Select CC0）的 MIDI 轨道会使用本机第一个可用的 SoundFont，并映射到对应 `bank:patch` 预设成为 Instrument 轨（GM 打击乐通道 10 → bank 128；只有预设存在时才映射），其余轨道仍按 Vocal 导入。`LoadProjectWithInstruments` 用于新工程导入，旧的 `LoadProject` 保持原样（测试/兼容）；`ReadTrackProgram` 可单独读取轨道的通道/银行/音色号。MIDI 曲速表导入主线本来已有。
 - **乐器轨隐藏并禁止** 人声/音高锚点相关工具：`自动连奏`、`修复重叠音符`、`将手绘音高转换为锚点音高`（Bake Pitch）、`Load Rendered Pitch`、`Reset Pitch Bends`，以及音高锚点/手绘音高工具栏与快捷键；这些在人声轨保留。
 - **乐器轨不再自动避让/缩短已有音符**（1.4.2）：在已有音符上画新音符不会缩短旧音符；拖动边缘进入相邻音符也不会自动裁剪/移动邻居。乐器轨可自由叠和弦与重叠音符；人声轨保留原来的单声部自动避让行为。
-- 边界：无插件内嵌编辑器、预设浏览器；参数自动化仅支持 VST3/VST2 原生参数（1.6.1，块级 ~6 ms，非采样级；内置合成器/SF2 无原生参数自动化）；VST2 仅 64 位且 shell 模块只列第一个；SF2 固定 bank 0 / program 0（打击乐 SF2 播放默认鼓组，暂无鼓组切换）；所有乐器源都不使用 PITD / 音块 pitch points；VST 音源不响应颤音 / flags；进程内托管，仅安装可信插件。
+- 边界：无插件内嵌编辑器、预设浏览器；参数自动化仅支持 VST3/VST2 原生参数（1.6.1，块级 ~6 ms，非采样级；内置合成器/SF2 无原生参数自动化）；VST2 仅 64 位且 shell 模块只列第一个；SF2 支持 bank:patch 预设选择（bank 128 为 GM 鼓组）；VST 插件状态/预设持久化见 1.7.11；所有乐器源都不使用 PITD / 音块 pitch points；VST 音源不响应颤音 / flags；进程内托管，仅安装可信插件。
 
 ### 属性与轨道类型互换
 
@@ -100,7 +101,7 @@
 
 ## 使用
 
-1. 解压 `OpenDaw-1.7.10-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.7.11-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
@@ -137,7 +138,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.7.10-win-x64.zip`、`OpenDaw-1.7.10-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.7.11-win-x64.zip`、`OpenDaw-1.7.11-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---

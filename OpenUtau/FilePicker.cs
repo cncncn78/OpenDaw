@@ -53,6 +53,12 @@ namespace OpenUtau.App {
         public static FilePickerFileType WAV { get; } = new("WAV") {
             Patterns = new[] { "*.wav" },
         };
+        public static FilePickerFileType Vst3Preset { get; } = new("VST3 Preset (.vstpreset)") {
+            Patterns = new[] { "*.vstpreset" },
+        };
+        public static FilePickerFileType Vst2Preset { get; } = new("VST2 Preset (.fxp, .fxb)") {
+            Patterns = new[] { "*.fxp", "*.fxb" },
+        };
         public static FilePickerFileType ArchiveFiles { get; } = new("Archive File") {
             Patterns = new[] { "*.zip", "*.rar", "*.uar", "*.vogeon", "*.oudep" },
         };
