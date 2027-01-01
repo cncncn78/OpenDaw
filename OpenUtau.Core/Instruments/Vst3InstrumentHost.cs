@@ -645,6 +645,46 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
+        /// <summary>
+        /// Renders several note-group chunks with ONE plug-in instance: the VST3 host
+        /// is created, parameterized and state-patched once, then each chunk part is
+        /// rendered into its own PCM. Used by the worker for sub-part chunk caching so
+        /// expensive instruments (Instrument X, large VST3s) are not re-instantiated
+        /// for every chunk.
+        /// </summary>
+        public static bool TryRenderChunks(UProject project, UTrack track, UInstrument instrument,
+                IReadOnlyList<UVoicePart> chunkParts, out List<InstrumentPartAudio> audios) {
+            audios = new List<InstrumentPartAudio>();
+            lock (HostLock) {
+                var host = Vst3InstrumentHost.TryCreate(instrument, out string error);
+                if (host == null) {
+                    Log.Warning("VST3 host could not render '{Instrument}': {Error}", instrument.Name, error);
+                    return false;
+                }
+                try {
+                    host.SetParameters(track.InstrumentParams, instrument);
+                    host.ApplyInstrumentState(project, track);
+                    foreach (var part in chunkParts) {
+                        if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs, track.InstrumentAutomation)) {
+                            return false;
+                        }
+                        audios.Add(new InstrumentPartAudio {
+                            Pcm = pcm,
+                            Channels = 2,
+                            OffsetMs = offsetMs,
+                            DurationMs = frames * 1000.0 / InstrumentRenderer.SampleRate,
+                        });
+                    }
+                    return true;
+                } catch (Exception e) {
+                    Log.Error(e, "VST3 host failed to render chunks of '{Instrument}'", instrument.Name);
+                    return false;
+                } finally {
+                    host.Dispose();
+                }
+            }
+        }
+
         public static bool TryRenderPart(UProject project, UTrack track, UVoicePart part, UInstrument instrument, out InstrumentPartAudio audio) {
             audio = new InstrumentPartAudio();
             lock (HostLock) {

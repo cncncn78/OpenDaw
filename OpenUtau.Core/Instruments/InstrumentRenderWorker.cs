@@ -22,6 +22,18 @@ namespace OpenUtau.Core.Instruments {
         public string PartName { get; set; } = string.Empty;
         public string PcmPath { get; set; } = string.Empty;
         public string ResponsePath { get; set; } = string.Empty;
+        /// <summary>When non-null, render these note-group chunk indices instead of the whole part.</summary>
+        public int[]? ChunkIndices { get; set; }
+        /// <summary>Output PCM paths, parallel to ChunkIndices.</summary>
+        public string[]? ChunkPcmPaths { get; set; }
+    }
+
+    public sealed class InstrumentChunkResponse {
+        public int Index { get; set; }
+        public int Channels { get; set; } = 1;
+        public double OffsetMs { get; set; }
+        public double DurationMs { get; set; }
+        public string PcmPath { get; set; } = string.Empty;
     }
 
     public sealed class InstrumentRenderResponse {
@@ -30,6 +42,7 @@ namespace OpenUtau.Core.Instruments {
         public int Channels { get; set; } = 1;
         public double OffsetMs { get; set; }
         public double DurationMs { get; set; }
+        public List<InstrumentChunkResponse>? Chunks { get; set; }
     }
 
     /// <summary>
@@ -151,6 +164,34 @@ namespace OpenUtau.Core.Instruments {
             }
             var part = candidates.FirstOrDefault(p => string.Equals(p.name, request.PartName, StringComparison.Ordinal))
                 ?? candidates[0];
+            if (request.ChunkIndices != null) {
+                if (!InstrumentRenderer.TryRenderChunks(project, track, part, request.ChunkIndices, out var audios)
+                    || audios.Count != request.ChunkIndices.Length) {
+                    WriteResponse(request.ResponsePath, new InstrumentRenderResponse { Ok = false, Error = "chunk renderer returned false" });
+                    return;
+                }
+                var chunkResponses = new List<InstrumentChunkResponse>();
+                for (int i = 0; i < audios.Count; ++i) {
+                    string pcmPath = request.ChunkPcmPaths != null && i < request.ChunkPcmPaths.Length
+                        ? request.ChunkPcmPaths[i] : string.Empty;
+                    if (string.IsNullOrEmpty(pcmPath)) {
+                        throw new InvalidOperationException("missing chunk PCM path");
+                    }
+                    var chunk = audios[i];
+                    var chunkBytes = new byte[chunk.Pcm.Length * sizeof(float)];
+                    Buffer.BlockCopy(chunk.Pcm, 0, chunkBytes, 0, chunkBytes.Length);
+                    File.WriteAllBytes(pcmPath, chunkBytes);
+                    chunkResponses.Add(new InstrumentChunkResponse {
+                        Index = request.ChunkIndices[i],
+                        Channels = chunk.Channels,
+                        OffsetMs = chunk.OffsetMs,
+                        DurationMs = chunk.DurationMs,
+                        PcmPath = pcmPath,
+                    });
+                }
+                WriteResponse(request.ResponsePath, new InstrumentRenderResponse { Ok = true, Chunks = chunkResponses });
+                return;
+            }
             if (!InstrumentRenderer.TryRenderPart(project, track, part, out var audio)) {
                 WriteResponse(request.ResponsePath, new InstrumentRenderResponse { Ok = false, Error = "renderer returned false" });
                 return;
@@ -340,6 +381,106 @@ namespace OpenUtau.Core.Instruments {
                 return false;
             } finally {
                 foreach (var path in new[] { requestPath, responsePath, pcmPath }) {
+                    try {
+                        if (File.Exists(path)) {
+                            File.Delete(path);
+                        }
+                    } catch {
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Renders missing note-group chunks of one part through the persistent
+        /// worker. The worker re-splits the snapshot with the same deterministic
+        /// rules and uses one VST3 plug-in instance for all requested chunks.
+        /// Never throws: a worker crash/timeout returns false for the whole part.
+        /// </summary>
+        public bool TryRenderChunks(int trackNo, UVoicePart part, IReadOnlyList<int> chunkIndices, out List<InstrumentPartAudio> audios) {
+            audios = new List<InstrumentPartAudio>();
+            if (disposed) {
+                return false;
+            }
+            if (chunkIndices == null || chunkIndices.Count == 0) {
+                return true;
+            }
+            string id = $"{Environment.ProcessId}-{Guid.NewGuid():N}";
+            string responsePath = Path.Combine(workDir, $"chunk-response-{id}.json");
+            var pcmPaths = chunkIndices.Select((_, i) => Path.Combine(workDir, $"chunk-pcm-{id}-{i}.f32")).ToArray();
+            try {
+                var request = new InstrumentRenderRequest {
+                    Project = snapshotPath,
+                    TrackNo = trackNo,
+                    Position = part.position,
+                    PartName = part.name ?? string.Empty,
+                    ResponsePath = responsePath,
+                    ChunkIndices = chunkIndices.ToArray(),
+                    ChunkPcmPaths = pcmPaths,
+                };
+                Interlocked.Increment(ref workerRenderCount);
+                if (!EnsureWorker()) {
+                    Log.Warning("Instrument worker did not start for chunk render on track {Track}.", trackNo);
+                    return false;
+                }
+                try {
+                    workerInput!.WriteLine(JsonSerializer.Serialize(request));
+                    workerInput.Flush();
+                } catch (Exception e) {
+                    Log.Warning(e, "Instrument worker input failed for chunk render on track {Track}; marking part failed.", trackNo);
+                    StopWorker();
+                    return false;
+                }
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!File.Exists(responsePath)) {
+                    if (workerProcess == null || workerProcess.HasExited) {
+                        break;
+                    }
+                    if (sw.ElapsedMilliseconds >= 180000) {
+                        Log.Warning("Instrument worker timed out for chunk render on track {Track}; marking part failed.", trackNo);
+                        StopWorker();
+                        return false;
+                    }
+                    Thread.Sleep(10);
+                }
+                if (!File.Exists(responsePath)) {
+                    int code = -1;
+                    try { code = workerProcess?.ExitCode ?? -1; } catch { }
+                    StopWorker();
+                    Log.Warning("Instrument worker exited without a chunk response for track {Track} (exit {Code}); the plug-in may have crashed. Main process keeps running.",
+                        trackNo, code);
+                    return false;
+                }
+                var response = JsonSerializer.Deserialize<InstrumentRenderResponse>(File.ReadAllText(responsePath, Encoding.UTF8));
+                if (response == null || !response.Ok || response.Chunks == null) {
+                    Log.Warning("Instrument worker failed for chunk render on track {Track}: {Error}", trackNo, response?.Error ?? "unknown error");
+                    return false;
+                }
+                var byIndex = response.Chunks.ToDictionary(c => c.Index);
+                foreach (int index in chunkIndices) {
+                    if (!byIndex.TryGetValue(index, out var chunk) || string.IsNullOrEmpty(chunk.PcmPath) || !File.Exists(chunk.PcmPath)) {
+                        return false;
+                    }
+                    byte[] bytes = File.ReadAllBytes(chunk.PcmPath);
+                    if (bytes.Length % sizeof(float) != 0) {
+                        return false;
+                    }
+                    var pcm = new float[bytes.Length / sizeof(float)];
+                    Buffer.BlockCopy(bytes, 0, pcm, 0, bytes.Length);
+                    audios.Add(new InstrumentPartAudio {
+                        Pcm = pcm,
+                        Channels = Math.Max(1, chunk.Channels),
+                        OffsetMs = chunk.OffsetMs,
+                        DurationMs = chunk.DurationMs,
+                    });
+                }
+                return audios.Count == chunkIndices.Count;
+            } catch (Exception e) {
+                Log.Warning(e, "Instrument worker chunk render failed for track {Track}; marking part failed.", trackNo);
+                audios.Clear();
+                return false;
+            } finally {
+                foreach (var path in pcmPaths.Append(responsePath)) {
                     try {
                         if (File.Exists(path)) {
                             File.Delete(path);

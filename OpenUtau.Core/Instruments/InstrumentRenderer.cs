@@ -102,6 +102,44 @@ namespace OpenUtau.Core.Instruments {
         /// instrument track, the selected instrument cannot be hosted, or there
         /// are no notes.
         /// </summary>
+        /// <summary>
+        /// Renders selected note-group chunks (indices into InstrumentChunker.Split)
+        /// of a part. VST3 chunks share one plug-in instance; other sources use the
+        /// normal per-chunk renderer. Returned audios are aligned with <paramref name="indices"/>.
+        /// </summary>
+        public static bool TryRenderChunks(UProject project, UTrack track, UVoicePart part,
+                IReadOnlyList<int> indices, out List<InstrumentPartAudio> audios) {
+            audios = new List<InstrumentPartAudio>();
+            if (track.TrackType != UTrackType.Instrument || indices == null || indices.Count == 0) {
+                return false;
+            }
+            var instrument = InstrumentManager.Inst.GetOrDefault(track.InstrumentId);
+            if (!instrument.IsPlayable) {
+                return false;
+            }
+            var chunks = InstrumentChunker.Split(project, track, part);
+            if (chunks.Count == 0) {
+                return false;
+            }
+            var selected = new List<UVoicePart>();
+            foreach (int index in indices) {
+                if (index < 0 || index >= chunks.Count) {
+                    return false;
+                }
+                selected.Add(chunks[index].Part);
+            }
+            if (instrument.SourceType == InstrumentSourceType.VST3) {
+                return Vst3InstrumentRenderer.TryRenderChunks(project, track, instrument, selected, out audios);
+            }
+            foreach (var chunkPart in selected) {
+                if (!TryRenderPart(project, track, chunkPart, out var audio)) {
+                    return false;
+                }
+                audios.Add(audio);
+            }
+            return true;
+        }
+
         public static bool TryRenderPart(UProject project, UTrack track, UVoicePart part, out InstrumentPartAudio audio) {
             audio = new InstrumentPartAudio();
             if (track.TrackType != UTrackType.Instrument) {

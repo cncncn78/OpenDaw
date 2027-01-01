@@ -472,6 +472,46 @@ namespace OpenUtau.Core.Render {
                     }
                     var track = project.tracks[request.trackNo];
                     try {
+                        // Note-group chunk cache ("分片内部再切成音符组小块", DiffSinger-like):
+                        // a part with rests (or capped long/dense runs) is split into chunks;
+                        // each chunk is cached independently, so editing one note group only
+                        // re-renders that chunk. A single-chunk part keeps the faster
+                        // whole-part path above (part-level disk cache).
+                        var chunkPlan = InstrumentChunker.Split(project, track, request.part);
+                        if (chunkPlan.Count > 1) {
+                            var chunkAudios = new InstrumentPartAudio[chunkPlan.Count];
+                            var missing = new List<int>();
+                            for (int ci = 0; ci < chunkPlan.Count; ++ci) {
+                                if (InstrumentRenderCache.TryGet(chunkPlan[ci].Hash, out var cachedChunk)) {
+                                    chunkAudios[ci] = cachedChunk;
+                                } else {
+                                    missing.Add(ci);
+                                }
+                            }
+                            if (missing.Count > 0) {
+                                var renderedChunks = new List<InstrumentPartAudio>();
+                                bool chunkOk = isolationRequested
+                                    ? isolation != null && isolation.TryRenderChunks(request.trackNo, request.part, missing, out renderedChunks)
+                                    : InstrumentRenderer.TryRenderChunks(project, track, request.part, missing, out renderedChunks);
+                                if (!chunkOk || renderedChunks.Count != missing.Count) {
+                                    planner.MarkFailed(request.part, hash);
+                                    continue;
+                                }
+                                for (int mi = 0; mi < missing.Count; ++mi) {
+                                    int ci = missing[mi];
+                                    chunkAudios[ci] = renderedChunks[mi];
+                                    InstrumentRenderCache.Put(chunkPlan[ci].Hash, renderedChunks[mi]);
+                                }
+                            }
+                            if (cancellation.IsCancellationRequested) {
+                                break;
+                            }
+                            var assembled = InstrumentChunker.Assemble(chunkAudios);
+                            planner.RegisterPcm(request.part, hash, assembled.OffsetMs, assembled.DurationMs, assembled.Channels, assembled.Pcm);
+                            planner.MarkPartComplete(request.part, new ulong[] { hash });
+                            NotifyWaveformReady();
+                            continue;
+                        }
                         InstrumentPartAudio audio = new InstrumentPartAudio();
                         // When isolation is available it is mandatory: if the snapshot
                         // or worker failed we mark the part failed instead of silently

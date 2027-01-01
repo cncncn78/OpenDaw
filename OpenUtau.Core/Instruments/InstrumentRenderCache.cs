@@ -26,8 +26,8 @@ namespace OpenUtau.Core.Instruments {
     /// way that could alter PCM without changing the hashed inputs.
     /// </summary>
     public static class InstrumentRenderCache {
-        // Bumped in 1.7.5: disk cache format + IX state/tempo/ppq/offline render inputs.
-        public const int HashVersion = 2;
+        // Bumped in 1.7.6: note-group chunk hashes/cache + IX state/tempo/ppq/offline render inputs.
+        public const int HashVersion = 3;
         public const long DefaultMaxBytes = 256L * 1024 * 1024;
         public const long DefaultMaxDiskBytes = 1024L * 1024 * 1024;
 
