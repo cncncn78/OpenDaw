@@ -292,7 +292,7 @@ namespace OpenUtau.App.ViewModels {
                 NotesViewModel.PasteNotes();
             } else if (DocManager.Inst.CurvesClipboard != null && NotesViewModel.Part != null) {
                 var track = NotesViewModel.Project.tracks[NotesViewModel.Part.trackNo];
-                if (track.TryGetExpDescriptor(NotesViewModel.Project, NotesViewModel.PrimaryKey, out var descriptor)) {
+                if (track.GetPianoRollDescriptor(NotesViewModel.Project, NotesViewModel.PrimaryKey, out var descriptor)) {
                     CurveViewModel.Paste(NotesViewModel.Part, descriptor);
                 }
             }

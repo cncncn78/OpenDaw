@@ -192,7 +192,11 @@ namespace OpenUtau.Core.Instruments {
                     var (presetBank, presetPatch) = SoundFontBundleInspector.ParsePreset(track.InstrumentPreset);
                     bool percussion = presetBank >= 128;
                     int presetBankValue = percussion ? presetBank - 128 : presetBank;
-                    var events = new List<(int sample, int order, int channel, int pitch, int velocity, bool on)>();
+                    var curves = part.curves
+                .Where(c => c != null && !string.IsNullOrEmpty(c.abbr))
+                .GroupBy(c => c.abbr, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var events = new List<(int sample, int order, int channel, int pitch, int velocity, bool on)>();
                     int noteIndex = 0;
                     foreach (var note in notes) {
                         double noteStartMs = axis.TickPosToMsPos(part.position + note.position);
@@ -211,7 +215,7 @@ namespace OpenUtau.Core.Instruments {
                         }
                         ++noteIndex;
                         int pitch = Math.Clamp(note.tone, 0, 127);
-                        int vel = Math.Clamp((int)Math.Round(NoteExpression(note, "vel") ?? 100f), 1, 127);
+                        int vel = Math.Clamp((int)Math.Round(InstrumentRenderer.NoteVelocity(part, note, curves)), 1, 127);
                         events.Add((onSample, 1, channel, pitch, vel, true));
                         events.Add((offSample, 0, channel, pitch, 0, false));
                     }

@@ -32,9 +32,10 @@ namespace OpenUtau.Core.Editing {
         [Fact]
         public void BuiltinPianoRollExpressionsIncludeOnlyCurvesItRenders() {
             var exps = UTrack.GetInstrumentPianoRollExpressions(InstrumentSourceType.Builtin);
-            foreach (var abbr in new[] { UstxFormat.DYN, UstxFormat.PITD, UstxFormat.VEL, UstxFormat.GEN, UstxFormat.GENC, UstxFormat.BRE, UstxFormat.BREC, UstxFormat.SHFC }) {
+            foreach (var abbr in new[] { UstxFormat.DYN, UstxFormat.VEL, UstxFormat.GEN, UstxFormat.GENC, UstxFormat.BRE, UstxFormat.BREC, UstxFormat.SHFC }) {
                 Assert.Contains(abbr, exps);
             }
+            Assert.DoesNotContain(UstxFormat.PITD, exps);
             Assert.DoesNotContain(UstxFormat.CLR, exps);
             Assert.DoesNotContain(UstxFormat.ENG, exps);
             Assert.DoesNotContain(UstxFormat.TENC, exps);
@@ -54,6 +55,24 @@ namespace OpenUtau.Core.Editing {
             Assert.Equal(new[] { UstxFormat.DYN, UstxFormat.VEL }, vst2);
             var sf2 = UTrack.GetInstrumentPianoRollExpressions(InstrumentSourceType.SoundFont);
             Assert.Equal(new[] { UstxFormat.DYN, UstxFormat.VEL }, sf2);
+        }
+
+        [Fact]
+        public void InstrumentVelIsADrawableCurveButStillANoteProperty() {
+            var project = OpenUtau.Test.TestProject.Create();
+            var instrument = project.tracks[2];
+            var noteExps = instrument.GetSupportedExps(project);
+            Assert.Contains(noteExps, d => d.abbr == UstxFormat.VEL && d.type == UExpressionType.Numerical);
+            Assert.True(instrument.GetPianoRollDescriptor(project, UstxFormat.VEL, out var curve));
+            Assert.Equal(UExpressionType.Curve, curve.type);
+            Assert.Equal(0f, curve.min);
+            Assert.Equal(200f, curve.max);
+            Assert.Equal(100f, curve.defaultValue);
+            var roll = instrument.GetSupportedPianoRollExps(project);
+            Assert.Contains(roll, d => d.abbr == UstxFormat.VEL && d.type == UExpressionType.Curve);
+            var vocal = project.tracks[1];
+            Assert.True(vocal.GetPianoRollDescriptor(project, UstxFormat.VEL, out var vocalVel));
+            Assert.Equal(UExpressionType.Numerical, vocalVel.type);
         }
 
         [Fact]

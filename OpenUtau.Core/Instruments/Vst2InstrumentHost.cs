@@ -174,6 +174,10 @@ namespace OpenUtau.Core.Instruments {
 
             // MIDI events with absolute sample positions. Note-offs sort before
             // note-ons at the same sample so a repeated pitch can retrigger cleanly.
+            var curves = part.curves
+                .Where(c => c != null && !string.IsNullOrEmpty(c.abbr))
+                .GroupBy(c => c.abbr, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             var events = new List<(int sample, int order, byte status, byte data1, byte data2)>();
             foreach (var note in notes) {
                 double noteStartMs = axis.TickPosToMsPos(part.position + note.position);
@@ -181,7 +185,7 @@ namespace OpenUtau.Core.Instruments {
                 int onSample = Math.Max(0, (int)Math.Round((noteStartMs - offsetMs) * SampleRate / 1000.0));
                 int offSample = Math.Max(onSample + 1, (int)Math.Round((noteEndMs - offsetMs) * SampleRate / 1000.0));
                 int pitch = Math.Clamp(note.tone, 0, 127);
-                int vel = Math.Clamp((int)Math.Round(NoteExpression(note, "vel") ?? 100f), 1, 127);
+                int vel = Math.Clamp((int)Math.Round(InstrumentRenderer.NoteVelocity(part, note, curves)), 1, 127);
                 events.Add((onSample, 1, (byte)0x90, (byte)pitch, (byte)vel));
                 events.Add((offSample, 0, (byte)0x80, (byte)pitch, (byte)0));
             }

@@ -130,7 +130,7 @@ namespace OpenUtau.App.Controls {
             }
             var project = DocManager.Inst.Project;
             var track = project.tracks[Part.trackNo];
-            if (!track.TryGetExpDescriptor(project, key, out var descriptor)) {
+            if (!track.GetPianoRollDescriptor(project, key, out var descriptor)) {
                 return;
             }
             if (descriptor.max <= descriptor.min) {
@@ -151,7 +151,7 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             if (descriptor.type == UExpressionType.Curve) {
-                var curve = Part.curves.FirstOrDefault(c => c.descriptor == descriptor);
+                var curve = Part.curves.FirstOrDefault(c => c != null && string.Equals(c.abbr, descriptor.abbr, StringComparison.OrdinalIgnoreCase));
                 double defaultHeight = Math.Round(Bounds.Height - Bounds.Height * (descriptor.defaultValue - descriptor.min) / (descriptor.max - descriptor.min));
                 
                 var lPen = DisplayMode == ExpDisMode.Shadow ? ThemeManager.NeutralAccentPen : ThemeManager.AccentPen1;

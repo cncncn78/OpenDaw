@@ -15,7 +15,7 @@ namespace OpenUtau.Core.Editing {
     /// </summary>
     public static class NoteBatchEditPolicy {
         public static bool IsVocalOnly(BatchEdit edit) =>
-            edit is AutoLegato or FixOverlap or BakePitch;
+            edit is AutoLegato or FixOverlap or BakePitch or LoadRenderedPitch or ResetPitchBends;
 
         public static bool IsAllowed(UTrackType trackType, BatchEdit edit) =>
             trackType != UTrackType.Instrument || !IsVocalOnly(edit);

@@ -5,9 +5,9 @@
 > **DAW × OpenUtau** —— 基于 OpenUtau 0.1.576.0 源码构建的音频 / 人声 / 乐器一体化工作站。
 > 保留原版人声调教、音素器、resampler、曲线与 flags 工作流，并加入真正的乐器轨：10 个内置合成器 + **进程内 VST3 / VST2 / SoundFont 托管**（乐器由你自行安装），支持编曲、播放、导出，以及音块 pitch 与 PITD 曲线两种音高编辑。
 
-**版本**：OpenDaw 1.7.7（基于 OpenUtau 0.1.576）
+**版本**：OpenDaw 1.7.8（基于 OpenUtau 0.1.576）
 **平台**：Windows x64（.NET 10，Avalonia 12）
-**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.7.7)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
+**下载**：[GitHub Releases](https://github.com/cncncn78/OpenDaw/releases/tag/v1.7.8)（`win-x64.zip` 便携版 / `win-x64-setup.exe` 安装器 / `source.zip` 源码）
 **许可**：OpenDaw 原创新增为 **MITNC-1.0**（MIT + No Claude）；上游 OpenUtau 及派生部分保持 MIT。
 
 > **发布包是 clean 版本**：只包含 OpenDaw 应用、10 个内置合成器、运行所需库与许可/说明，以及空的 `Instruments/`、`Singers/` 等目录占位。**不附带任何第三方音源、VST 插件、SoundFont、人声库、Demo、文档或测试夹具**；这些需要你自行安装并遵守各自许可。
@@ -47,6 +47,7 @@
   - 内置合成器和 SoundFont 不受影响；选择器不再出现 `VST3 Effect` / `not an instrument` 条目；无法读取的 VST 模块进入 `ScanErrors` 并记日志，不再作为损坏的“乐器”显示。
   - 本机实测：系统自动识别从 10 项降到 **4 项**：`AGML`、`VOCALOID VSTi`、`XStudio Bridge`、`Ample Guitar M Lite`；`Auburn Sounds Graillon 3`（Fx）、`Vocoflex`、`VOCALOIDBridge`（OnlyARA）、SynthV 系列（加载失败/超时）均被过滤；扫描约 3.1 秒。`XStudio Bridge` 保留是因为其 VST3 工厂类报告 `VstInstrument`（桥接乐器，不是效果器）。
 - **SoundFont 预设选择（1.6.5，摘取 PR #1 能力）**：SoundFont 乐器现在可在 Instrument 属性对话框的 **SoundFont preset (bank:patch)** 下拉框选择预设（bank 0–127 旋律、bank 128 GM 打击乐；MeltySynth 通过 MIDI Bank Select/Program Change 选择）。预设元数据与预设列表按 文件+时间戳 缓存，不再重复解析大 SF2；`instrument_preset` 存入轨道 `.odpx`，只保存非默认值也可（空 = 0:0）；预设计入乐器渲染缓存 hash；切换乐器会清空旧预设、撤销可恢复；预设修改可撤销（`TrackChangeInstrumentPresetCommand`）；渲染时按预设的 bank/program 选择通道音色（打击乐走 GM 通道 10）。
+- **乐器轨：删除锚点音高 + VEL 可绘制曲线（1.7.8）**：① **锚点音高/手绘音高从乐器轨移除**——`PITD` 曲线不再出现在乐器轨表达式列表；内置乐器渲染器不再应用 `PITD` 曲线和音符锚点（`EvaluatePitchPoints` 不再参与），音高只由 `tone + tuning + SHFT` 等音高表情决定；钢琴卷帘对乐器轨隐藏音高锚点工具/手绘音高工具、音高曲线显示/最终音高显示、Pitch Overwrite、音高锚点锁定、BakePitch/LoadRenderedPitch/ResetPitchBends；VST3/VST2/SF2 本来就不支持。② **VEL 变成可画曲线**——乐器轨的钢琴卷帘把 `VEL` 作为可绘制曲线通道（0–200，默认 100；`GetPianoRollDescriptor` 返回 Curve 描述符），Note Properties 仍保留每音符 VEL 数值属性；内置/VST3/VST2/SF2 渲染器在音符起点读取 VEL 曲线（有曲线点优先，否则回退每音符 VEL，否则 100），DYN 仍是后级电平曲线。`InstrumentVelocityCurveTest` 3、`InstrumentExpressionPolicyTest` 7、`NoteBatchEditPolicyTest` 4 通过；缓存/分块/隔离测试保持通过。
 - **乐器渲染进一步加速（1.7.7，参考开源 DAW 的常驻插件/冻结缓存思路）**：① **常驻 worker daemon**——乐器渲染 worker 不再随每次渲染 pass 销毁，而由整个编辑器进程共享；每次 pass 的工程快照文件变化时 worker 只重新解析快照，进程不重启。② **VST3 插件实例缓存（worker 内）**——同一乐器/音色/参数/曲速/拍号状态下，VST3（含 IX）宿主实例在分块、分片、多次渲染 pass 之间复用（按状态 key 缓存，最多 8 个，LRU 淘汰），不再每次编辑/重放都重新初始化插件。③ **延迟快照**——全部分片/块命中内存或磁盘缓存时不再写工程快照、不启动 worker。④ 仍保留原生崩溃隔离：worker 崩溃只失败当前请求，下一个请求自动重启 worker。**参考**：Tracktion Engine 的常驻插件图/冻结缓存（`FreezePoint`）与离线 `Renderer`、Ardour 常驻 `Processor` 链、LMMS 常驻乐器实例、JUCE `ARAHostModel`/Tracktion `plugins/ARA` 的 ARA2 宿主实现。**ARA Bridge 未在本版完成**：OpenDaw 仍是纯 .NET/VST3 宿主，未实现 ARA2 宿主（文档控制器、音频访问、播放区间/transport 同步、ARA 插件加载）；Tracktion/JUCE/Ardour 的 ARA 宿主都是原生 C++ 大子系统，1.7.x 无法塞入；**IX 目前仍不出声**，需要后续专门做原生 ARA/transport 宿主（建议作为一个大版本计划）。
 - **分片内部再切成音符组小块分别缓存（1.7.6，DiffSinger 风格）**：乐器分片（part）内部按**休止/间隙**再切成音符组小块（chunk）：任意空隙都会断开新块（与 DiffSinger phrase 类似；不做偏好合并，主进程与 worker 切分规则一致）；连续/密集片段按 **8 秒或 64 个音符**封顶继续切块；跨块的音符仍完整留在所属块，重叠尾巴在拼装时**相加**。每块有独立内容 hash 与缓存条目（内存 + `Cache\instrument-pcm\<hash>.f32/.json`，`HashVersion=3`）；修改某一块的音符只会让该块 hash 变化，其余块继续命中缓存；拼装后的 PCM 以分片 hash 发布给播放/导出。VST3（含 IX）在同一个 worker 请求里复用**一个插件实例**渲染同一分片的多个缺失块，避免每块重新初始化插件；其他音源逐块走原渲染器。**说明**：块 hash 仍包含整分片的 DYN/表情等曲线（改曲线会使该分片所有块失效，改音符只影响所属块）；单块分片仍走 1.7.5 的整分片磁盘缓存路径。新增 `InstrumentChunkTest` 5 项（休止切块/重叠合并、连续长段封顶、只失效被改块、拼装偏移/重叠、RenderMixdown 分块缓存）；`InstrumentDiskCacheTest` 3、`InstrumentRenderCacheTest` 3、`InstrumentXSupportTest` 5 通过。
 - **乐器分片渲染结果写入磁盘缓存（1.7.5）**：乐器轨仍按**分片（part）**分别渲染（每个分片一个请求；内置合成器 / VST3 / VST2 / SF2 均同）；每个分片渲染完成后，除原有内存 LRU 外，还写入磁盘缓存 `Cache\instrument-pcm\<hash>.f32`（float32 PCM）与 `.json`（通道、偏移、时长、采样率、版本），缓存键是包含乐器/音色/参数/自动化/曲速/拍号/音符/曲线/源文件时间戳/工程末尾的分片内容 hash（`HashVersion=2`）。**重启应用或重新打开工程后，未改动的分片直接读磁盘缓存，不再启动 VST3/IX 等插件重渲染**；只改某个分片时仅该分片 hash 变化并重算；磁盘缓存上限默认 **1 GB**，按最近写入时间 LRU 淘汰；写缓存失败不影响播放/导出；在“清除缓存”/清空 Cache 目录时一并清除。**说明**：当前分片内部仍整体重算（改一个音符会使该分片 hash 变化并重算整个分片）；跨分片的重算隔离已生效。`InstrumentDiskCacheTest` 3 项（写盘/清内存后重启读取、损坏/过期条目忽略、磁盘上限淘汰）；`InstrumentRenderCacheTest` 3 项、`InstrumentXSupportTest` 5 项通过。
@@ -97,7 +98,7 @@
 
 ## 使用
 
-1. 解压 `OpenDaw-1.7.7-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
+1. 解压 `OpenDaw-1.7.8-win-x64.zip` 并运行 `OpenDaw\OpenDaw.exe`；或运行安装器（简体中文、未签名；按用户安装到 `%LOCALAPPDATA%\Programs\OpenDaw`，无需管理员）。安装器参数：`/S /D=D:\OpenDaw`（`/D=` 必须在最后且路径不加引号）；静默卸载：`"<安装目录>\uninstall.exe" /S`。
 2. 安装自己的音源：
    - 乐器：Instrument 轨第一行 **Install...**，或手动复制到 `Instruments/VST3`、`Instruments/VST`、`Instruments/SoundFonts`；
    - 人声：把声库放到 `Singers/`，resampler / wavtool 放到 `Resamplers/`、`Wavtools/`，然后在 Vocal 轨选择。
@@ -134,7 +135,7 @@ OpenUtau.UiTest.exe -class OpenUtau.UiTest.InstrumentTrackUiTest
 | `OpenUtau/`、`OpenUtau.Core/`、`OpenUtau.Test/`、`OpenUtau.UiTest/` | OpenDaw 修改后的 OpenUtau 源码与测试 |
 | `tools/OpenDaw.Verify/` | 无界面核心验证工具 |
 | `tools/installer/` | NSIS 安装脚本与首次安装 prefs 模板 |
-| GitHub Releases | `OpenDaw-1.7.7-win-x64.zip`、`OpenDaw-1.7.7-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
+| GitHub Releases | `OpenDaw-1.7.8-win-x64.zip`、`OpenDaw-1.7.8-win-x64-setup.exe`、`SHA256SUMS.txt`、发布说明 |
 | Release `source` 资产 | 纯源码（源码、工具源码、README/NOTICE/许可）；不含 Demo、文档、第三方二进制或测试夹具 |
 
 ---

@@ -25,6 +25,23 @@ namespace OpenUtau.Core.Instruments {
         private const double TwoPi = Math.PI * 2;
         private const int BlockSize = 32;
 
+        /// <summary>
+        /// Velocity of a note: a drawn VEL curve at the note onset wins when that lane
+        /// has points; otherwise the per-note VEL expression; otherwise 100 (0..200).
+        /// Shared by built-in, VST3, VST2 and SoundFont instrument renderers.
+        /// </summary>
+        public static float NoteVelocity(UVoicePart part, UNote note, IReadOnlyDictionary<string, UCurve>? curves) {
+            if (curves != null && curves.TryGetValue(Format.Ustx.VEL, out var curve) && curve != null && curve.xs.Count > 0) {
+                return Math.Clamp(curve.Sample(note.position), 0f, 200f);
+            }
+            foreach (var exp in note.phonemeExpressions) {
+                if ((exp.descriptor?.abbr == Format.Ustx.VEL || exp.abbr == Format.Ustx.VEL) && (exp.index ?? 0) == 0) {
+                    return Math.Clamp(exp.value, 0f, 200f);
+                }
+            }
+            return 100f;
+        }
+
         public static bool CanRender(UTrack track) {
             if (track.TrackType != UTrackType.Instrument) {
                 return false;
@@ -245,7 +262,7 @@ namespace OpenUtau.Core.Instruments {
                 return null;
             }
 
-            float vel = Math.Clamp(NoteExp("vel") ?? 100f, 0f, 200f);
+            float vel = InstrumentRenderer.NoteVelocity(part, note, curves);
             float noteVol = Math.Clamp(NoteExp("vol") ?? 100f, 0f, 200f);
             float noteAtk = Math.Clamp(NoteExp("atk") ?? flags.Attack, 0f, 200f);
             float noteDec = Math.Clamp(NoteExp("dec") ?? flags.Decay, 0f, 100f);
@@ -406,12 +423,8 @@ namespace OpenUtau.Core.Instruments {
                         cents += (v.Y - note.AdjustedTone) * 100.0;
                     }
                 }
-                // Direct pitch points on the note block (0.1 semitone Y, ms X).
-                cents += EvaluatePitchPoints(note, noteStartMs, msAbs);
-                // Drawn pitch deviation curve.
-                if (Curve(Format.Ustx.PITD) is float pitd) {
-                    cents += pitd;
-                }
+                // Instrument tracks do not expose anchor pitch points / PITD:
+                // pitch is note.tone + tuning + tone-shift expressions only.
                 // Additional vibrato (V flag + note MOD / MOD curve).
                 double vibratoDepth = flags.Vibrato + modDepth;
                 if (vibratoDepth > 0.001) {

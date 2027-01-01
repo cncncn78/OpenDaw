@@ -378,6 +378,8 @@ namespace OpenUtau.App.Controls {
                 double leftTick = TickOffset - 480;
                 double rightTick = TickOffset + Bounds.Width / TickWidth + 480;
                 bool hidePitch = viewModel.TickWidth <= ViewConstants.PianoRollTickWidthShowDetails * 0.5;
+                bool instrumentTrack = Part.trackNo >= 0 && Part.trackNo < DocManager.Inst.Project.tracks.Count
+                    && DocManager.Inst.Project.tracks[Part.trackNo].TrackType == UTrackType.Instrument;
                 bool seek = playbackSeekPending;
                 playbackSeekPending = false;
                 UpdatePlaybackHighlight(seek);
@@ -408,17 +410,17 @@ namespace OpenUtau.App.Controls {
                     }
                     RenderNoteBody(note, viewModel, context);
                 }
-                if (ShowFinalPitch && !hidePitch) {
+                if (ShowFinalPitch && !hidePitch && !instrumentTrack) {
                     RenderFinalPitch(leftTick, rightTick, viewModel, context);
                 }
                 foreach (var note in Part.notes) {
                     if (note.LeftBound >= rightTick || note.RightBound <= leftTick) {
                         continue;
                     }
-                    if (ShowPitch && !hidePitch) {
+                    if (ShowPitch && !hidePitch && !instrumentTrack) {
                         RenderPitchBend(note, viewModel, context);
                     }
-                    if ((ShowPitch || ShowVibrato) && !hidePitch) {
+                    if (((ShowPitch && !instrumentTrack) || ShowVibrato) && !hidePitch) {
                         RenderVibrato(note, viewModel, context);
                     }
                     if (ShowVibrato && !note.Error && !hidePitch) {

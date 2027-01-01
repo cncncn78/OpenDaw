@@ -328,7 +328,7 @@ namespace OpenUtau.Core.Instruments {
                 int onSample = Math.Max(0, (int)Math.Round((noteStartMs - offsetMs) * SampleRate / 1000.0));
                 int offSample = Math.Max(onSample + 1, (int)Math.Round((noteEndMs - offsetMs) * SampleRate / 1000.0));
                 int pitch = Math.Clamp(note.tone, 0, 127);
-                float vel = Math.Clamp(NoteExpression(note, "vel") ?? 100f, 1f, 200f) / 127f;
+                float vel = Math.Clamp(InstrumentRenderer.NoteVelocity(part, note, curves), 1f, 200f) / 127f;
                 vel = Math.Clamp(vel, 0.01f, 1f);
                 float tuningCents = note.tuning;
                 float? shift = NoteExpression(note, "shft");

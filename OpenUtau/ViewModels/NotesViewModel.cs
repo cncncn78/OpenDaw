@@ -76,6 +76,8 @@ namespace OpenUtau.App.ViewModels {
         [Reactive] public partial string PrimaryKey { get; set; }
         [Reactive] public partial bool PrimaryKeyNotSupported { get; set; }
         [Reactive] public partial bool ShowCurveToolbar { get; set; }
+        /// <summary>False on Instrument tracks: no anchor-pitch points, PITD or pitch tools.</summary>
+        [Reactive] public partial bool AllowPitchEditing { get; private set; } = true;
         [Reactive] public partial string SecondaryKey { get; set; }
         [Reactive] public partial double ExpTrackHeight { get; set; }
         [Reactive] public partial double ExpShadowOpacity { get; set; }
@@ -168,7 +170,7 @@ namespace OpenUtau.App.ViewModels {
                     if (t.Item2 != null) {
                         UExpressionDescriptor trackDesc = default!;
                         bool hasTrackDesc = Part != null && Project.tracks[Part.trackNo]
-                            .TryGetExpDescriptor(Project, t.Item2, out trackDesc);
+                            .GetPianoRollDescriptor(Project, t.Item2, out trackDesc);
                         if (hasTrackDesc) {
                             descriptor = trackDesc;
                         } else if (Project.expressions.TryGetValue(t.Item2, out var projDesc)) {
@@ -338,6 +340,9 @@ namespace OpenUtau.App.ViewModels {
                     MessageBus.Current.SendMessage(new PianoRollOpenPartChangedEvent(p));
                     PublishPianoRollViewport();
                 });
+            this.WhenAnyValue(x => x.Part).Subscribe(_ => UpdateAllowPitchEditing());
+            MessageBus.Current.Listen<TracksRefreshEvent>().Subscribe(_ => UpdateAllowPitchEditing());
+            UpdateAllowPitchEditing();
 
             this.WhenAnyValue(x => x.TickOffset, x => x.ViewportTicks, x => x.Bounds)
                 .Subscribe(_ => PublishPianoRollViewport());
@@ -1199,7 +1204,7 @@ namespace OpenUtau.App.ViewModels {
             if (track.RendererSettings.Renderer == null) {
                 return true;
             }
-            if (track.TryGetExpDescriptor(Project, expKey, out var descriptor)) {
+            if (track.GetPianoRollDescriptor(Project, expKey, out var descriptor)) {
                 // Masked curves are for expression graphs, which read them whatever the renderer.
                 return descriptor.type == UExpressionType.MaskedCurve
                     || track.RendererSettings.Renderer.SupportsExpression(descriptor);
@@ -1208,6 +1213,14 @@ namespace OpenUtau.App.ViewModels {
                 return track.RendererSettings.Renderer.SupportsExpression(track.VoiceColorExp);
             }
             return true;
+        }
+
+        void UpdateAllowPitchEditing() {
+            bool allow = true;
+            if (Part != null && Project != null && Part.trackNo >= 0 && Part.trackNo < Project.tracks.Count) {
+                allow = Project.tracks[Part.trackNo].TrackType != UTrackType.Instrument;
+            }
+            AllowPitchEditing = allow;
         }
 
         public void OnNext(UCommand cmd, bool isUndo) {

@@ -749,8 +749,9 @@ namespace OpenUtau.App.Controls {
 
         private void NotesCanvasLeftPointerPressed(Control control, PointerPoint point, PointerPressedEventArgs args) {
             EditTools tool = ViewModel.EditTool.CurrentTool;
-            // Pitch Tools (PITD)
-            if (ViewModel.EditTool.IsPitchTool) {
+            bool allowPitch = ViewModel.NotesViewModel.AllowPitchEditing;
+            // Pitch Tools (PITD) — instrument tracks have no anchor pitch.
+            if (allowPitch && ViewModel.EditTool.IsPitchTool) {
                 ViewModel.NotesViewModel.DeselectNotes();
                 if (args.KeyModifiers != cmdKey) {
                     bool overwrite = ViewModel.EditTool.OverwritePitch;
@@ -775,9 +776,11 @@ namespace OpenUtau.App.Controls {
                 Cursor = ViewConstants.cursorNo;
                 return;
             }
-            // Pitch Point Tool
-            var pitchPointTool = tool == EditTools.PitchPointTool && args.KeyModifiers != cmdKey;
-            var pitHitInfo = ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, pitchPointTool);
+            // Pitch Point Tool — hidden/disabled on instrument tracks.
+            var pitchPointTool = allowPitch && tool == EditTools.PitchPointTool && args.KeyModifiers != cmdKey;
+            var pitHitInfo = allowPitch
+                ? ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, pitchPointTool)
+                : default;
             if (pitHitInfo.Note != null) {
                 // The hit test only lets an unselected note through when it is the
                 // only note at this time. Select it now so the PIT edit is visibly
@@ -876,13 +879,14 @@ namespace OpenUtau.App.Controls {
                 ViewModel.NotesContextMenuItems.Clear();
             }
             var selectedNotes = ViewModel.NotesViewModel.Selection.ToList();
-            // Pitch Tools (PITD)
-            if (ViewModel.EditTool.IsPitchTool) {
+            bool allowPitch = ViewModel.NotesViewModel.AllowPitchEditing;
+            // Pitch Tools (PITD) — instrument tracks have no anchor pitch.
+            if (allowPitch && ViewModel.EditTool.IsPitchTool) {
                 editState = new ResetPitchState(control, ViewModel, this);
                 return;
             }
-            // Pitch point context menu
-            if (ViewModel.NotesViewModel.ShowPitch) {
+            // Pitch point context menu — not on instrument tracks.
+            if (allowPitch && ViewModel.NotesViewModel.ShowPitch) {
                 var pitHitInfo = ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, false);
                 if (pitHitInfo.Note != null) {
                     if (!ViewModel.NotesViewModel.Selection.Contains(pitHitInfo.Note)) {
@@ -989,7 +993,11 @@ namespace OpenUtau.App.Controls {
                         });
                         ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel() {
                             Header = ThemeManager.GetString("pianoroll.menu.reset"),
-                            Items = ViewModel.ResetBatchEdits.ToArray(),
+                            // Hide anchor-pitch resets (ResetPitchBends) on instrument tracks.
+                            Items = ViewModel.ResetBatchEdits
+                                .Where(item => item.CommandParameter is not BatchEdit edit ||
+                                    NoteBatchEditPolicy.IsAllowed(ViewModel.NotesViewModel.Project, ViewModel.NotesViewModel.Part, edit))
+                                .ToArray(),
                         });
                         ViewModel.NotesContextMenuItems.Add(new MenuItemViewModel() {
                             Header = ThemeManager.GetString("pianoroll.menu.part.legacypluginexp"),
@@ -1204,7 +1212,7 @@ namespace OpenUtau.App.Controls {
                 return;
             }
             var track = notesVm.Project.tracks[notesVm.Part.trackNo];
-            if (!track.TryGetExpDescriptor(notesVm.Project, notesVm.PrimaryKey, out var descriptor)) {
+            if (!track.GetPianoRollDescriptor(notesVm.Project, notesVm.PrimaryKey, out var descriptor)) {
                 return;
             }
             if (point.Properties.IsLeftButtonPressed) {
@@ -1884,7 +1892,7 @@ namespace OpenUtau.App.Controls {
                             notesVm.PasteNotes();
                         } else if (DocManager.Inst.CurvesClipboard != null) {
                             var track = project.tracks[notesVm.Part.trackNo];
-                            if (track.TryGetExpDescriptor(project, notesVm.PrimaryKey, out var descriptor)) {
+                            if (track.GetPianoRollDescriptor(project, notesVm.PrimaryKey, out var descriptor)) {
                                 curveVm.Paste(notesVm.Part, descriptor);
                             }
                         }

@@ -165,6 +165,27 @@ namespace OpenUtau.Core.Ustx {
             TrackName = trackName;
         }
 
+        /// <summary>
+        /// Piano-roll descriptor for an expression on this track. On Instrument tracks
+        /// VEL is exposed as a drawable curve lane (0..200, same range as the per-note
+        /// velocity expression); the Note Properties per-note VEL keeps using the
+        /// untouched Numerical descriptor. All other expressions use the normal
+        /// project/track descriptor.
+        /// </summary>
+        public bool GetPianoRollDescriptor(UProject project, string abbr, out UExpressionDescriptor descriptor) {
+            if (!TryGetExpDescriptor(project, abbr, out descriptor)) {
+                return false;
+            }
+            if (TrackType == UTrackType.Instrument && abbr == Format.Ustx.VEL
+                && descriptor.type == UExpressionType.Numerical) {
+                var curve = descriptor.Clone();
+                curve.type = UExpressionType.Curve;
+                curve.name = "velocity (curve)";
+                descriptor = curve;
+            }
+            return true;
+        }
+
         public bool TryGetExpDescriptor(UProject project, string abbr, out UExpressionDescriptor descriptor) {
             if (abbr == Format.Ustx.CLR && VoiceColorExp != null) {
                 descriptor = VoiceColorExp;
@@ -202,7 +223,8 @@ namespace OpenUtau.Core.Ustx {
         /// </summary>
         public static string[] GetInstrumentPianoRollExpressions(InstrumentSourceType source) => source switch {
             InstrumentSourceType.Builtin => new[] {
-                Format.Ustx.DYN, Format.Ustx.PITD,
+                // No PITD / anchor-pitch lane on instrument tracks; DYN + VEL + synth params.
+                Format.Ustx.DYN,
                 Format.Ustx.VEL, Format.Ustx.VOL, Format.Ustx.ATK, Format.Ustx.DEC,
                 Format.Ustx.GEN, Format.Ustx.GENC, Format.Ustx.BRE, Format.Ustx.BREC,
                 Format.Ustx.LPF, Format.Ustx.NORM, Format.Ustx.MOD,
@@ -230,7 +252,7 @@ namespace OpenUtau.Core.Ustx {
                     ? GetInstrumentPianoRollExpressions(instrument.SourceType)
                     : new[] { Format.Ustx.DYN, Format.Ustx.VEL };
                 foreach (var abbr in abbrs) {
-                    if (TryGetExpDescriptor(project, abbr, out var descriptor)) {
+                    if (GetPianoRollDescriptor(project, abbr, out var descriptor)) {
                         list.Add(descriptor);
                     }
                 }

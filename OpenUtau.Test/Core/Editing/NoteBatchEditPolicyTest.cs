@@ -9,6 +9,8 @@ namespace OpenUtau.Core.Editing {
             new AutoLegato(),
             new FixOverlap(),
             new BakePitch(),
+            new LoadRenderedPitch(),
+            new ResetPitchBends(),
         };
 
         [Fact]
@@ -43,6 +45,8 @@ namespace OpenUtau.Core.Editing {
             Assert.False(NoteBatchEditPolicy.IsAllowed(project, instrumentPart, new AutoLegato()));
             Assert.False(NoteBatchEditPolicy.IsAllowed(project, instrumentPart, new FixOverlap()));
             Assert.False(NoteBatchEditPolicy.IsAllowed(project, instrumentPart, new BakePitch()));
+            Assert.False(NoteBatchEditPolicy.IsAllowed(project, instrumentPart, new LoadRenderedPitch()));
+            Assert.False(NoteBatchEditPolicy.IsAllowed(project, instrumentPart, new ResetPitchBends()));
             Assert.True(NoteBatchEditPolicy.IsAllowed(project, null, new BakePitch()));
         }
     }
