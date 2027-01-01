@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using OpenUtau.Core.Instruments;
 using Xunit;
 
@@ -67,6 +68,26 @@ namespace OpenUtau.Core.Render {
             File.Delete(meta);
             File.WriteAllBytes(pcm, new byte[8]);
             Assert.False(InstrumentRenderCache.TryGet(Hash, out _));
+        }
+
+        [Fact]
+        public void OldHashVersionEntriesAreIgnored() {
+            const ulong oldHash = 0x01D7C0FFEE123456UL;
+            Directory.CreateDirectory(InstrumentRenderCache.DiskDirectory);
+            File.WriteAllBytes(Path.Combine(InstrumentRenderCache.DiskDirectory, $"{oldHash:x16}.f32"), new byte[2 * sizeof(float)]);
+            File.WriteAllText(Path.Combine(InstrumentRenderCache.DiskDirectory, $"{oldHash:x16}.json"), JsonSerializer.Serialize(new {
+                Version = InstrumentRenderCache.HashVersion - 1,
+                Channels = 1,
+                OffsetMs = 0.0,
+                DurationMs = 1.0,
+                PcmLength = 2,
+                SampleRate = InstrumentRenderer.SampleRate,
+            }));
+            InstrumentRenderCache.ClearMemory();
+            InstrumentRenderCache.ResetStats();
+            Assert.False(InstrumentRenderCache.TryGet(oldHash, out _));
+            Assert.Equal(1, InstrumentRenderCache.Misses);
+            Assert.Equal(0, InstrumentRenderCache.Hits);
         }
 
         [Fact]

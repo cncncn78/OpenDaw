@@ -1201,6 +1201,12 @@ namespace OpenUtau.App.ViewModels {
                 return true;
             }
             var track = Project.tracks[Part.trackNo];
+            if (track.TrackType == UTrackType.Instrument) {
+                // Instrument lanes (including VEL-as-curve) are defined by the
+                // instrument source, not by a possibly leftover vocal renderer.
+                return track.GetSupportedPianoRollExps(Project)
+                    .Any(d => string.Equals(d.abbr, expKey, StringComparison.OrdinalIgnoreCase));
+            }
             if (track.RendererSettings.Renderer == null) {
                 return true;
             }

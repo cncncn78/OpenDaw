@@ -1073,12 +1073,15 @@ namespace OpenUtau.App.Controls {
                 ViewModel.NotesViewModel.SelectableNote = null;
             }
             // Mouse cursor changes
-            if (ViewModel.EditTool.IsMatch([EditTools.DrawPitchTool, EditTools.PitchLineTool, EditTools.PitchSCurveTool, EditTools.PitchSineWaveTool, EditTools.PitchSmoothenTool, EditTools.EraserTool]) && args.KeyModifiers != cmdKey) {
+            bool allowPitch = ViewModel.NotesViewModel.AllowPitchEditing;
+            if (allowPitch && ViewModel.EditTool.IsMatch([EditTools.DrawPitchTool, EditTools.PitchLineTool, EditTools.PitchSCurveTool, EditTools.PitchSineWaveTool, EditTools.PitchSmoothenTool, EditTools.EraserTool]) && args.KeyModifiers != cmdKey) {
                 Cursor = null;
                 return;
             }
-            var pitchPointTool = ViewModel.EditTool.CurrentTool == EditTools.PitchPointTool && args.KeyModifiers != cmdKey;
-            var pitHitInfo = ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, pitchPointTool);
+            var pitchPointTool = allowPitch && ViewModel.EditTool.CurrentTool == EditTools.PitchPointTool && args.KeyModifiers != cmdKey;
+            var pitHitInfo = allowPitch
+                ? ViewModel.NotesViewModel.HitTest.HitTestPitchPoint(point.Position, pitchPointTool)
+                : default;
             if (pitHitInfo.Note != null) {
                 Cursor = ViewConstants.cursorHand;
                 return;
@@ -1713,7 +1716,7 @@ namespace OpenUtau.App.Controls {
                 #endregion
                 #region toggle show keyws
                 case Key.R:
-                    if (isNone) {
+                    if (isNone && notesVm.AllowPitchEditing) {
                         notesVm.ShowFinalPitch = !notesVm.ShowFinalPitch;
                         return true;
                     }
@@ -1735,7 +1738,7 @@ namespace OpenUtau.App.Controls {
                     }
                     break;
                 case Key.I:
-                    if (isNone) {
+                    if (isNone && notesVm.AllowPitchEditing) {
                         notesVm.ShowPitch = !notesVm.ShowPitch;
                         return true;
                     }
