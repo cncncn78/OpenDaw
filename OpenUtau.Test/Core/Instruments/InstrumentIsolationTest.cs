@@ -78,6 +78,34 @@ namespace OpenUtau.Test.Core.Instruments {
         }
 
         [Fact]
+        public void WorkerDaemonIsReusedAcrossRenderSessions() {
+            string? worker = FindWorker();
+            if (worker == null) {
+                return;
+            }
+            WithWorkerEnv(worker, () => {
+                var (project1, part1) = BuildSynthProject();
+                using (var s1 = InstrumentRenderSession.TryCreate(project1)) {
+                    Assert.NotNull(s1);
+                    Assert.True(s1!.TryRender(2, part1, out _), "first worker render failed");
+                }
+                int pid1 = InstrumentRenderSession.WorkerProcessId;
+                Assert.True(pid1 > 0, "worker daemon not running");
+                // A second render pass/session (new snapshot after an edit) must reuse
+                // the same daemon process instead of spawning a new worker.
+                var (project2, part2) = BuildSynthProject();
+                part2.notes.First().tone = 62;
+                project2.ValidateFull();
+                using (var s2 = InstrumentRenderSession.TryCreate(project2)) {
+                    Assert.NotNull(s2);
+                    Assert.True(s2!.TryRender(2, part2, out var audio), "second worker render failed");
+                    Assert.NotEmpty(audio.Pcm);
+                }
+                Assert.Equal(pid1, InstrumentRenderSession.WorkerProcessId);
+            });
+        }
+
+        [Fact]
         public void CrashingWorkerDoesNotThrowAndNextRenderStillWorks() {
             string? worker = FindWorker();
             if (worker == null) {

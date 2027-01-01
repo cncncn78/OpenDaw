@@ -24,7 +24,8 @@ namespace OpenUtau.App {
             // instrument part and exits, so a crashing VST3/VST2/SF2 plug-in cannot
             // take down the editor. Never starts Avalonia/audio/scan/single-instance.
             if (args.Length >= 2 && args[0] == "--instrument-worker-server") {
-                OpenUtau.Core.Instruments.InstrumentRenderWorker.RunServer(args[1]);
+                int parentPid = args.Length >= 3 && int.TryParse(args[2], out int ppid) ? ppid : 0;
+                OpenUtau.Core.Instruments.InstrumentRenderWorker.RunServer(args[1], parentPid);
                 return;
             }
             if (args.Length >= 2 && args[0] == "--instrument-worker") {

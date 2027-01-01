@@ -444,9 +444,9 @@ namespace OpenUtau.Core.Render {
             // failed and keeps the editor/other tracks alive. Tests/other hosts
             // without an OpenDaw worker executable keep the in-process path.
             bool isolationRequested = InstrumentRenderSession.IsAvailable;
-            InstrumentRenderSession? isolation = isolationRequested
-                ? InstrumentRenderSession.TryCreate(project)
-                : null;
+            // Created lazily on the first cache miss: a pass whose parts/chunks are all
+            // cached does not need to serialize a project snapshot or touch the worker.
+            InstrumentRenderSession? isolation = null;
             try {
                 foreach (var request in requests) {
                     if (cancellation.IsCancellationRequested) {
@@ -489,6 +489,9 @@ namespace OpenUtau.Core.Render {
                                 }
                             }
                             if (missing.Count > 0) {
+                                if (isolationRequested && isolation == null) {
+                                    isolation = InstrumentRenderSession.TryCreate(project);
+                                }
                                 var renderedChunks = new List<InstrumentPartAudio>();
                                 bool chunkOk = isolationRequested
                                     ? isolation != null && isolation.TryRenderChunks(request.trackNo, request.part, missing, out renderedChunks)
@@ -511,6 +514,9 @@ namespace OpenUtau.Core.Render {
                             planner.MarkPartComplete(request.part, new ulong[] { hash });
                             NotifyWaveformReady();
                             continue;
+                        }
+                        if (isolationRequested && isolation == null) {
+                            isolation = InstrumentRenderSession.TryCreate(project);
                         }
                         InstrumentPartAudio audio = new InstrumentPartAudio();
                         // When isolation is available it is mandatory: if the snapshot

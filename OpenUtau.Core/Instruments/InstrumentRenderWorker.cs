@@ -109,18 +109,34 @@ namespace OpenUtau.Core.Instruments {
         /// If a native crash kills the worker, the main process marks only that part
         /// failed and starts a fresh worker for the following parts.
         /// </summary>
-        public static void RunServer(string snapshotPath) {
-            UProject project;
-            try {
-                string text = File.ReadAllText(snapshotPath, Encoding.UTF8);
-                project = Yaml.DefaultDeserializer.Deserialize<UProject>(text)
-                    ?? throw new InvalidOperationException("could not load project snapshot");
-                project.AfterLoad();
-                project.ValidateFull();
-            } catch (Exception e) {
-                try { Console.Error.WriteLine("instrument worker server: " + e); } catch { }
-                return;
+        public static void RunServer(string snapshotPath, int parentPid = 0) {
+            // Watch the parent editor process: if it exits without closing our stdin
+            // pipe cleanly (crash/forced close), the daemon must not linger as an
+            // orphan OpenDaw.exe process.
+            if (parentPid > 0) {
+                var watcher = new Thread(() => {
+                    while (true) {
+                        Thread.Sleep(1000);
+                        try {
+                            using var parent = System.Diagnostics.Process.GetProcessById(parentPid);
+                            if (parent.HasExited) {
+                                break;
+                            }
+                        } catch {
+                            break;
+                        }
+                    }
+                    Environment.Exit(0);
+                });
+                watcher.IsBackground = true;
+                watcher.Start();
             }
+            // Long-lived worker daemon: the project snapshot is (re)loaded only when a
+            // request points at a different snapshot file, and VST3 host instances are
+            // cached across requests/passes (see Vst3InstrumentRenderer.HostCacheEnabled).
+            Vst3InstrumentRenderer.HostCacheEnabled = true;
+            string? currentPath = null;
+            UProject? project = null;
             string? line;
             while ((line = Console.In.ReadLine()) != null) {
                 if (string.IsNullOrWhiteSpace(line)) {
@@ -134,6 +150,15 @@ namespace OpenUtau.Core.Instruments {
                         throw new InvalidOperationException("empty worker request");
                     }
                     responsePath = request.ResponsePath;
+                    if (!string.Equals(currentPath, request.Project, StringComparison.Ordinal) || project == null) {
+                        string text = File.ReadAllText(request.Project, Encoding.UTF8);
+                        var loaded = Yaml.DefaultDeserializer.Deserialize<UProject>(text)
+                            ?? throw new InvalidOperationException("could not load project snapshot");
+                        loaded.AfterLoad();
+                        loaded.ValidateFull();
+                        project = loaded;
+                        currentPath = request.Project;
+                    }
                     RenderOne(project, request);
                 } catch (Exception e) {
                     try {
@@ -234,14 +259,29 @@ namespace OpenUtau.Core.Instruments {
     public sealed class InstrumentRenderSession : IDisposable {
         private static int workerRenderCount;
         public static int WorkerRenderCount => Volatile.Read(ref workerRenderCount);
+        /// <summary>PID of the shared worker daemon (0 when not running); diagnostics/tests.</summary>
+        public static int WorkerProcessId {
+            get {
+                try {
+                    var p = workerProcess;
+                    return p != null && !p.HasExited ? p.Id : 0;
+                } catch {
+                    return 0;
+                }
+            }
+        }
 
         private readonly string workerExe;
         private readonly string snapshotPath;
         private readonly string workDir;
-        private Process? workerProcess;
-        private StreamWriter? workerInput;
-        private Task? workerOutTask;
-        private Task? workerErrTask;
+        // One worker daemon is shared by every render session in this process so
+        // plugin instances (VST3 host cache) and the loaded snapshot survive across
+        // playback/export passes instead of being recreated for every pass.
+        private static Process? workerProcess;
+        private static StreamWriter? workerInput;
+        private static Task? workerOutTask;
+        private static Task? workerErrTask;
+        private static string? workerExePath;
         private bool disposed;
 
         /// <summary>Set OPENDAW_INSTRUMENT_WORKER to a build of OpenDaw.exe to test isolation.</summary>
@@ -492,14 +532,15 @@ namespace OpenUtau.Core.Instruments {
         }
 
         private bool EnsureWorker() {
-            if (workerProcess != null && !workerProcess.HasExited) {
+            if (workerProcess != null && !workerProcess.HasExited
+                && string.Equals(workerExePath, workerExe, StringComparison.OrdinalIgnoreCase)) {
                 return workerInput != null;
             }
             StopWorker();
             try {
                 var psi = new ProcessStartInfo {
                     FileName = workerExe,
-                    Arguments = $"--instrument-worker-server \"{snapshotPath}\"",
+                    Arguments = $"--instrument-worker-server \"{snapshotPath}\" {Environment.ProcessId}",
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardInput = true,
@@ -515,6 +556,7 @@ namespace OpenUtau.Core.Instruments {
                 workerInput.AutoFlush = true;
                 workerOutTask = workerProcess.StandardOutput.ReadToEndAsync();
                 workerErrTask = workerProcess.StandardError.ReadToEndAsync();
+                workerExePath = workerExe;
                 return true;
             } catch (Exception e) {
                 Log.Warning(e, "Could not start instrument worker server; parts in this pass will be marked failed.");
@@ -523,7 +565,7 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
-        private void StopWorker() {
+        private static void StopWorker() {
             try {
                 workerInput?.Close();
             } catch {
@@ -551,6 +593,7 @@ namespace OpenUtau.Core.Instruments {
             }
             workerOutTask = null;
             workerErrTask = null;
+            workerExePath = null;
         }
 
         public void Dispose() {
@@ -558,7 +601,8 @@ namespace OpenUtau.Core.Instruments {
                 return;
             }
             disposed = true;
-            StopWorker();
+            // The daemon intentionally survives this session (it is reused by the next
+            // render pass); only the per-pass snapshot file is removed.
             try {
                 if (File.Exists(snapshotPath)) {
                     File.Delete(snapshotPath);

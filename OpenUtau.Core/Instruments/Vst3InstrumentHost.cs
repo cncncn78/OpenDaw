@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -614,6 +614,67 @@ namespace OpenUtau.Core.Instruments {
             return true;
         }
 
+        // Worker-daemon only: keep VST3 plug-in instances alive across chunks, requests
+        // and render passes (DAW-style plugin instance persistence). Disabled in the
+        // editor process / tests, where each render owns its host.
+        public static bool HostCacheEnabled { get; set; }
+        private static readonly Dictionary<string, Vst3InstrumentHost> hostCache = new(StringComparer.Ordinal);
+        private static readonly Queue<string> hostCacheOrder = new();
+        private const int HostCacheLimit = 8;
+        private static readonly object hostCacheLock = new object();
+
+        private static string BuildHostCacheKey(UProject project, UTrack track, UInstrument instrument) {
+            var sb = new System.Text.StringBuilder(256);
+            sb.Append(instrument.Path ?? string.Empty).Append('|').Append(track.InstrumentId ?? string.Empty)
+              .Append('|').Append(track.InstrumentPreset ?? string.Empty).Append('|').Append(project.EndTick);
+            if (track.InstrumentParams != null) {
+                foreach (var kv in track.InstrumentParams.OrderBy(k => k.Key, StringComparer.Ordinal)) {
+                    sb.Append('|').Append(kv.Key).Append('=').Append(kv.Value.ToString("R"));
+                }
+            }
+            foreach (var tempo in project.tempos.OrderBy(t => t.position)) {
+                sb.Append("|t").Append(tempo.position).Append('=').Append(tempo.bpm.ToString("R"));
+            }
+            foreach (var sig in project.timeSignatures.OrderBy(s => s.barPosition)) {
+                sb.Append("|m").Append(sig.barPosition).Append('=').Append(sig.beatPerBar).Append('/').Append(sig.beatUnit);
+            }
+            return sb.ToString();
+        }
+
+        private static Vst3InstrumentHost? AcquireHost(UProject project, UTrack track, UInstrument instrument, out bool reused) {
+            reused = false;
+            if (!HostCacheEnabled) {
+                return Vst3InstrumentHost.TryCreate(instrument, out _);
+            }
+            string key = BuildHostCacheKey(project, track, instrument);
+            lock (hostCacheLock) {
+                if (hostCache.TryGetValue(key, out var cached)) {
+                    reused = true;
+                    return cached;
+                }
+            }
+            var host = Vst3InstrumentHost.TryCreate(instrument, out _);
+            if (host == null) {
+                return null;
+            }
+            lock (hostCacheLock) {
+                if (hostCache.TryGetValue(key, out var raced)) {
+                    host.Dispose();
+                    reused = true;
+                    return raced;
+                }
+                hostCache[key] = host;
+                hostCacheOrder.Enqueue(key);
+                while (hostCacheOrder.Count > HostCacheLimit) {
+                    string victim = hostCacheOrder.Dequeue();
+                    if (hostCache.Remove(victim, out var old)) {
+                        try { old.Dispose(); } catch { }
+                    }
+                }
+            }
+            return host;
+        }
+
         /// <summary>Enumerates the plug-in's native parameters for the properties dialog.</summary>
         public static InstrumentParameterSnapshot DescribeParameters(UInstrument instrument) {
             lock (HostLock) {
@@ -630,7 +691,7 @@ namespace OpenUtau.Core.Instruments {
                         Parameters = parameters,
                         SupportsNativeParameters = parameters.Count > 0,
                         Status = parameters.Count > 0
-                            ? $"VST3 native parameters ({parameters.Count}) — edits are saved with the project and applied on render."
+                            ? $"VST3 native parameters ({parameters.Count}) 鈥?edits are saved with the project and applied on render."
                             : "This VST3 plug-in exposes no editable parameters.",
                     };
                 } catch (Exception e) {
@@ -656,9 +717,9 @@ namespace OpenUtau.Core.Instruments {
                 IReadOnlyList<UVoicePart> chunkParts, out List<InstrumentPartAudio> audios) {
             audios = new List<InstrumentPartAudio>();
             lock (HostLock) {
-                var host = Vst3InstrumentHost.TryCreate(instrument, out string error);
+                var host = AcquireHost(project, track, instrument, out bool hostReused);
                 if (host == null) {
-                    Log.Warning("VST3 host could not render '{Instrument}': {Error}", instrument.Name, error);
+                    Log.Warning("VST3 host could not render '{Instrument}'", instrument.Name);
                     return false;
                 }
                 try {
@@ -680,7 +741,9 @@ namespace OpenUtau.Core.Instruments {
                     Log.Error(e, "VST3 host failed to render chunks of '{Instrument}'", instrument.Name);
                     return false;
                 } finally {
-                    host.Dispose();
+                    if (!hostReused) {
+                        host.Dispose();
+                    }
                 }
             }
         }
@@ -688,9 +751,9 @@ namespace OpenUtau.Core.Instruments {
         public static bool TryRenderPart(UProject project, UTrack track, UVoicePart part, UInstrument instrument, out InstrumentPartAudio audio) {
             audio = new InstrumentPartAudio();
             lock (HostLock) {
-                var host = Vst3InstrumentHost.TryCreate(instrument, out string error);
+                var host = AcquireHost(project, track, instrument, out bool hostReused);
                 if (host == null) {
-                    Log.Warning("VST3 host could not render '{Instrument}': {Error}", instrument.Name, error);
+                    Log.Warning("VST3 host could not render '{Instrument}'", instrument.Name);
                     return false;
                 }
                 try {
@@ -710,9 +773,12 @@ namespace OpenUtau.Core.Instruments {
                     Log.Error(e, "VST3 host failed to render '{Instrument}'", instrument.Name);
                     return false;
                 } finally {
-                    host.Dispose();
+                    if (!hostReused) {
+                        host.Dispose();
+                    }
                 }
             }
         }
     }
 }
+
