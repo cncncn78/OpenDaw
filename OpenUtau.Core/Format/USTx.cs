@@ -163,6 +163,52 @@ namespace OpenUtau.Core.Format {
         /// target and exits. Returns true only when the target exists afterwards.
         /// </summary>
         public static bool TryElevatedSave(string filePath, string text) {
+            string temp = string.Empty;
+            try {
+                if (!OperatingSystem.IsWindows()) {
+                    return false;
+                }
+                Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+                temp = Path.Combine(PathManager.Inst.BackupsPath, $".elevated-save-{Guid.NewGuid():N}.tmp");
+                File.WriteAllText(temp, text, Encoding.UTF8);
+                return TryElevatedCopy(temp, filePath);
+            } catch (Exception e) {
+                // Includes the user cancelling the UAC prompt.
+                Log.Warning(e, $"Elevated save was not possible for {filePath}");
+                return false;
+            } finally {
+                try {
+                    if (!string.IsNullOrEmpty(temp) && File.Exists(temp)) {
+                        File.Delete(temp);
+                    }
+                } catch {
+                }
+            }
+        }
+
+        /// <summary>
+        /// Copies a temp file (already written in a writable folder such as Backups
+        /// or Cache) to the user's chosen target. Direct File.Copy is tried first;
+        /// if the low-integrity/sandboxed process is denied (C: user folders, other
+        /// protected locations), the copy is performed by the elevated helper.
+        /// Used by project Save, WAV export and MIDI export.
+        /// </summary>
+        public static bool CopyFileToTarget(string sourceFile, string targetFile) {
+            try {
+                string? dir = Path.GetDirectoryName(targetFile);
+                if (!string.IsNullOrEmpty(dir)) {
+                    Directory.CreateDirectory(dir);
+                }
+                File.Copy(sourceFile, targetFile, overwrite: true);
+                return true;
+            } catch (Exception e) when (e is UnauthorizedAccessException || e is DirectoryNotFoundException || e is IOException) {
+                Log.Information($"Direct write to {targetFile} failed ({e.GetType().Name}); using elevated copy helper.");
+                return TryElevatedCopy(sourceFile, targetFile);
+            }
+        }
+
+        /// <summary>Runs `OpenDaw.exe --elevated-save <source> <target>` elevated (UAC) to copy a file.</summary>
+        public static bool TryElevatedCopy(string sourceFile, string targetFile) {
             try {
                 if (!OperatingSystem.IsWindows()) {
                     return false;
@@ -174,46 +220,33 @@ namespace OpenUtau.Core.Format {
                 if (string.IsNullOrWhiteSpace(exe)) {
                     return false;
                 }
-                Directory.CreateDirectory(PathManager.Inst.BackupsPath);
-                string temp = Path.Combine(PathManager.Inst.BackupsPath, $".elevated-save-{Guid.NewGuid():N}.tmp");
-                File.WriteAllText(temp, text, Encoding.UTF8);
-                try {
-                    var psi = new System.Diagnostics.ProcessStartInfo {
-                        FileName = exe,
-                        Arguments = $"--elevated-save \"{temp}\" \"{filePath}\"",
-                        UseShellExecute = true,
-                        Verb = "runas",
-                        WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
-                    };
-                    using var process = System.Diagnostics.Process.Start(psi);
-                    if (process == null) {
-                        return false;
-                    }
-                    bool exited = process.WaitForExit(180000);
-                    if (!exited) {
-                        try {
-                            process.Kill();
-                        } catch {
-                        }
-                        Log.Warning($"Elevated save helper timed out for {filePath}");
-                        return false;
-                    }
-                    bool ok = process.ExitCode == 0 && File.Exists(filePath);
-                    if (!ok) {
-                        Log.Warning($"Elevated save helper failed for {filePath} (exit {process.ExitCode}).");
-                    }
-                    return ok;
-                } finally {
+                var psi = new System.Diagnostics.ProcessStartInfo {
+                    FileName = exe,
+                    Arguments = $"--elevated-save \"{sourceFile}\" \"{targetFile}\"",
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+                };
+                using var process = System.Diagnostics.Process.Start(psi);
+                if (process == null) {
+                    return false;
+                }
+                bool exited = process.WaitForExit(180000);
+                if (!exited) {
                     try {
-                        if (File.Exists(temp)) {
-                            File.Delete(temp);
-                        }
+                        process.Kill();
                     } catch {
                     }
+                    Log.Warning($"Elevated copy helper timed out for {targetFile}");
+                    return false;
                 }
+                bool ok = process.ExitCode == 0 && File.Exists(targetFile);
+                if (!ok) {
+                    Log.Warning($"Elevated copy helper failed for {targetFile} (exit {process.ExitCode}).");
+                }
+                return ok;
             } catch (Exception e) {
-                // Includes the user cancelling the UAC prompt.
-                Log.Warning(e, $"Elevated save was not possible for {filePath}");
+                Log.Warning(e, $"Elevated copy was not possible for {targetFile}");
                 return false;
             }
         }

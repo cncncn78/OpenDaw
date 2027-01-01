@@ -41,6 +41,12 @@ namespace OpenUtau.App {
                     if (!string.IsNullOrEmpty(dir)) {
                         Directory.CreateDirectory(dir);
                     }
+                    if (File.Exists(dst)) {
+                        try {
+                            File.SetAttributes(dst, FileAttributes.Normal);
+                        } catch {
+                        }
+                    }
                     File.Copy(src, dst, overwrite: true);
                     Environment.ExitCode = 0;
                 } catch (Exception e) {

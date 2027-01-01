@@ -349,9 +349,25 @@ namespace OpenUtau.Core.Format {
                 midiFile.Chunks.Add(trackChunk);
             }
 
-            midiFile.Write(filePath,true,settings: new WritingSettings {
-                TextEncoding = System.Text.Encoding.UTF8,
-            }) ;
+            // Write to a writable temp file first, then copy to the chosen target
+            // (elevated helper when the low-integrity process is denied, e.g. C:).
+            string temp = System.IO.Path.Combine(PathManager.Inst.BackupsPath, $".export-midi-{System.Guid.NewGuid():N}.mid");
+            try {
+                System.IO.Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+                midiFile.Write(temp, true, settings: new WritingSettings {
+                    TextEncoding = System.Text.Encoding.UTF8,
+                });
+                if (!Ustx.CopyFileToTarget(temp, filePath)) {
+                    throw new System.IO.IOException($"Could not write MIDI export: {filePath}");
+                }
+            } finally {
+                try {
+                    if (System.IO.File.Exists(temp)) {
+                        System.IO.File.Delete(temp);
+                    }
+                } catch {
+                }
+            }
         }
     }
 }

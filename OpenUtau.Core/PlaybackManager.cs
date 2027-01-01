@@ -554,8 +554,7 @@ namespace OpenUtau.Core {
                     var projectMix = engine.RenderMixdown(DocManager.Inst.MainScheduler, ref exportCancellation, wait: true, applyMixFx: true, planner).Item1;
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {exportPath}."));
 
-                    CheckFileWritable(exportPath);
-                    WaveFileWriter.CreateWaveFile16(exportPath, new ExportAdapter(projectMix));
+                    WriteWaveToTarget(exportPath, temp => WaveFileWriter.CreateWaveFile16(temp, new ExportAdapter(projectMix)));
                     DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {exportPath}."));
                 } catch (IOException ioe) {
                     var customEx = new MessageCustomizableException($"Failed to export {exportPath}.", $"<translate:errors.failed.export>: {exportPath}", ioe);
@@ -586,8 +585,7 @@ namespace OpenUtau.Core {
                         file = PathManager.Inst.GetExportPath(exportPath, project.tracks[i]);
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exporting to {file}."));
 
-                        CheckFileWritable(file);
-                        WaveFileWriter.CreateWaveFile16(file, new ExportAdapter(trackMixes[i]).ToMono(1, 0));
+                        WriteWaveToTarget(file, temp => WaveFileWriter.CreateWaveFile16(temp, new ExportAdapter(trackMixes[i]).ToMono(1, 0)));
                         DocManager.Inst.ExecuteCmd(new ProgressBarNotification(0, $"Exported to {file}."));
                     }
                 } catch (IOException ioe) {
@@ -602,12 +600,28 @@ namespace OpenUtau.Core {
             });
         }
 
-        private void CheckFileWritable(string filePath) {
-            if (!File.Exists(filePath)) {
-                return;
-            }
-            using (FileStream fp = File.Open(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite)) {
-                return;
+        /// <summary>
+        /// Writes a WAV to a temp file in the app's Backups folder first (always
+        /// writable by this process), then copies it to the user's chosen path. If
+        /// the target is denied (low-integrity/sandboxed session, C: user folders,
+        /// read-only target), the elevated helper performs the copy, so audio export
+        /// reaches C: just like project Save.
+        /// </summary>
+        private static void WriteWaveToTarget(string targetPath, Action<string> writeTemp) {
+            Directory.CreateDirectory(PathManager.Inst.BackupsPath);
+            string temp = Path.Combine(PathManager.Inst.BackupsPath, $".export-{Guid.NewGuid():N}.wav");
+            try {
+                writeTemp(temp);
+                if (!OpenUtau.Core.Format.Ustx.CopyFileToTarget(temp, targetPath)) {
+                    throw new IOException($"Could not write export file: {targetPath}");
+                }
+            } finally {
+                try {
+                    if (File.Exists(temp)) {
+                        File.Delete(temp);
+                    }
+                } catch {
+                }
             }
         }
 
