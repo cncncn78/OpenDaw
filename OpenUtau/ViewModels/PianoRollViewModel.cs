@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -7,6 +8,7 @@ using DynamicData.Binding;
 using OpenUtau.App.Controls;
 using OpenUtau.Classic;
 using OpenUtau.Core;
+using OpenUtau.Core.Editing;
 using OpenUtau.Core.Ustx;
 using OpenUtau.Core.Util;
 using OpenUtau.ViewModels;
@@ -91,6 +93,9 @@ namespace OpenUtau.App.ViewModels {
             = new ObservableCollectionExtended<MenuItemViewModel>();
         public ObservableCollectionExtended<MenuItemViewModel> ResetBatchEdits { get; private set; }
             = new ObservableCollectionExtended<MenuItemViewModel>();
+        /// <summary>Top Batch menu mirrors; filtered per track type (no pitch-anchor tools on instrument tracks).</summary>
+        public ObservableCollection<MenuItemViewModel> TopNoteBatchEdits { get; private set; } = new ObservableCollection<MenuItemViewModel>();
+        public ObservableCollection<MenuItemViewModel> TopResetBatchEdits { get; private set; } = new ObservableCollection<MenuItemViewModel>();
         public ObservableCollectionExtended<MenuItemViewModel> ExternalBatchEdits { get; private set; }
             = new ObservableCollectionExtended<MenuItemViewModel>();
         public ObservableCollectionExtended<MenuItemViewModel> NotesContextMenuItems { get; private set; }
@@ -118,9 +123,30 @@ namespace OpenUtau.App.ViewModels {
 
         private ReactiveCommand<Classic.Plugin, RxVoid> legacyPluginCommand;
 
+        void RefreshTopBatchEdits() {
+            var project = NotesViewModel.Project;
+            var part = NotesViewModel.Part;
+            TopNoteBatchEdits.Clear();
+            foreach (var item in NoteBatchEdits) {
+                if (item.CommandParameter is not BatchEdit edit || NoteBatchEditPolicy.IsAllowed(project, part, edit)) {
+                    TopNoteBatchEdits.Add(item);
+                }
+            }
+            TopResetBatchEdits.Clear();
+            foreach (var item in ResetBatchEdits) {
+                if (item.CommandParameter is not BatchEdit edit || NoteBatchEditPolicy.IsAllowed(project, part, edit)) {
+                    TopResetBatchEdits.Add(item);
+                }
+            }
+        }
+
         public PianoRollViewModel() {
             NotesViewModel = new NotesViewModel();
             CurveViewModel = new CurveViewModel();
+            NoteBatchEdits.CollectionChanged += (_, _) => RefreshTopBatchEdits();
+            ResetBatchEdits.CollectionChanged += (_, _) => RefreshTopBatchEdits();
+            this.WhenAnyValue(x => x.NotesViewModel.Part).Subscribe(_ => RefreshTopBatchEdits());
+            RefreshTopBatchEdits();
 
             this.WhenAnyValue(vm => vm.ToolIndex)
                 .Subscribe(index => EditTool.BaseTool = index);

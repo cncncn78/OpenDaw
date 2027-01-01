@@ -78,23 +78,21 @@ namespace OpenUtau.App.ViewModels {
             ? "Default flags: none (all neutral)"
             : $"Default flags: {Instrument.DefaultFlags}";
         public string CurvesHint => IsExternal
-            ? "For a hosted third-party instrument (VST3 / VST2 / SF2) the piano roll still edits notes and all curve lanes, but only VEL (velocity) and the DYN curve are forwarded to the source; initial tuning is sent to VST3 only. PITD, pitch points and the UTAU flags below shape the Built-in synths only."
-            : "Pitch and expression curves are edited in the piano roll exactly like a vocal track: "
-                + "open the part, keep Expressions visible, use the Pitch Point tool (5) or Draw Pitch tool (Shift+1) on PITD, "
-                + "and draw DYN, VOL, ATK, DEC, GEN/GENC, BRE/BREC, LPF, MOD, SHFT or VEL in the expression lanes.";
+            ? "For a hosted third-party instrument (VST3 / VST2 / SF2) the piano roll edits notes, VEL (drawable curve), DYN and the source's other lanes; only VEL and the DYN curve are forwarded to the source; initial tuning / SHFT is sent to VST3 only. Instrument tracks have no PITD / anchor-pitch editing; the UTAU flags below shape the Built-in synths only."
+            : "Instrument tracks expose DYN and a drawable VEL curve plus VOL, ATK, DEC, GEN/GENC, BRE/BREC, LPF, NORM, MOD, SHFT/SHFC: open the part, keep Expressions visible, pick VEL or DYN in the expression selector and draw the lane. VEL is sampled at each note's onset; DYN shapes the output level. Anchor pitch points / PITD are not available on instrument tracks (vocal tracks keep them).";
         public string CurvesList =>
-            "PITD  pitch deviation (draw pitch)   ·   DYN  dynamics / volume shape   ·   VEL / VOL  note velocity and volume\n"
-            + "ATK  attack   ·   DEC  decay   ·   GEN / GENC  timbre   ·   BRE / BREC  breath   ·   LPF  low-pass\n"
-            + "MOD  extra vibrato   ·   SHFT / SHFC  tone shift.  Direct note pitch points work on the note block itself.";
+            "VEL  note velocity curve (sampled at note onset, 0..200)  |  DYN  dynamics / output level  |  VOL  note volume\n"
+            + "ATK  attack  |  DEC  decay  |  GEN / GENC  timbre  |  BRE / BREC  breath  |  LPF  low-pass\n"
+            + "MOD  extra vibrato  |  SHFT / SHFC  tone shift.  No anchor pitch / PITD on instrument tracks.";
         public string Notice => !IsPlayable
             ? "This entry cannot be played as an instrument track source (it may be an effect, a 32-bit VST2 module, or a file that failed to load). Install a 64-bit VST2/VST3 instrument or an SF2 bank, or choose a Built-in instrument."
             : Instrument.SourceType switch {
                 InstrumentSourceType.VST3 =>
-                    "Hosted VST3 instrument: notes, velocity (VEL), initial tuning (tuning / SHFT) and the native parameters below are sent to the plug-in; the DYN curve is applied to its stereo output. UTAU flags and per-note pitch curves (PITD / pitch points) are interpreted by the Built-in synths, not by third-party plug-ins.",
+                    "Hosted VST3 instrument: notes, velocity (VEL / drawable VEL curve), initial tuning (tuning / SHFT) and the native parameters below are sent to the plug-in; the DYN curve is applied to its stereo output. UTAU flags are interpreted by the Built-in synths only. Anchor pitch / PITD is not available on instrument tracks.",
                 InstrumentSourceType.VST =>
-                    "Hosted VST2 instrument (PluginUI.Host): notes, velocity (VEL) and the native parameters below are sent as MIDI/parameter changes; the DYN curve is applied to its stereo output. VST2 has no per-note tuning or pitch curve, so PITD, pitch points and UTAU flags affect only the Built-in synths.",
+                    "Hosted VST2 instrument (PluginUI.Host): notes, velocity (VEL / drawable VEL curve) and the native parameters below are sent as MIDI/parameter changes; the DYN curve is applied to its stereo output. VST2 has no per-note tuning or pitch curve; anchor pitch / PITD is not available on instrument tracks and UTAU flags affect only the Built-in synths.",
                 InstrumentSourceType.SoundFont =>
-                    "Hosted SoundFont bank (MeltySynth): bank 0 / program 0 is synthesized in-process from the .sf2; notes, velocity (VEL) and the DYN curve are applied. Preset selection, PITD, pitch points and UTAU flags are not applied to SF2 in this version.",
+                    "Hosted SoundFont bank (MeltySynth): bank 0 / program 0 is synthesized in-process from the .sf2; notes, velocity (VEL / drawable VEL curve) and the DYN curve are applied. Preset selection, anchor pitch / PITD and UTAU flags are not applied to SF2; instrument tracks do not expose anchor pitch / PITD.",
                 _ => string.Empty,
             };
 

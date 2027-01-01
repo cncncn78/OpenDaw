@@ -17,10 +17,10 @@
     <AssemblyTitle>OpenDaw</AssemblyTitle>
     <Product>OpenDaw</Product>
     <Company>OpenDaw</Company>
-    <Version>1.7.9</Version>
-    <AssemblyVersion>1.7.9.0</AssemblyVersion>
-    <FileVersion>1.7.9.0</FileVersion>
-    <InformationalVersion>1.7.9 (OpenUtau 0.1.576 base, VST3/VST2/SF2 hosting, system instrument detection, instrument parameters + automation envelopes, Ample Sound chord compatibility, copy notes to part, instrument-only VST filtering, SF2 preset selection, MIDI GM preset mapping, effect tracks + built-in/VST effects, empty new project, all-notes playback highlight, .odpx, single-instance fix, elevated C: save, isolated instrument render, elevated export, Instrument X state sync, persistent worker, per-part disk cache, note-group chunk cache, persistent worker daemon, VEL curve for instruments, no instrument anchor pitch, cache version 4, MITNC-1.0)</InformationalVersion>
+    <Version>1.7.10</Version>
+    <AssemblyVersion>1.7.10.0</AssemblyVersion>
+    <FileVersion>1.7.10.0</FileVersion>
+    <InformationalVersion>1.7.10 (OpenUtau 0.1.576 base, VST3/VST2/SF2 hosting, system instrument detection, instrument parameters + automation envelopes, Ample Sound chord compatibility, copy notes to part, instrument-only VST filtering, SF2 preset selection, MIDI GM preset mapping, effect tracks + built-in/VST effects, empty new project, all-notes playback highlight, .odpx, single-instance fix, elevated C: save, isolated instrument render, elevated export, Instrument X state sync, persistent worker, per-part disk cache, note-group chunk cache, persistent worker daemon, VEL curve for instruments, no instrument anchor pitch, cache version 4, 1.7.9 follow-up fixes, MITNC-1.0)</InformationalVersion>
     <!-- Some VST2 modules are incompatible with the CET shadow stack; PluginUI.Host
          recommends disabling CET compatibility for plug-in host applications. -->
     <CETCompat>false</CETCompat>

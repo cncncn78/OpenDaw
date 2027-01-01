@@ -608,30 +608,6 @@ namespace OpenUtau.Core.Instruments {
             return ads * rel;
         }
 
-        /// <summary>Direct pitch points on a note block, in cents relative to the note tone.</summary>
-        private static double EvaluatePitchPoints(UNote note, double noteStartMs, double currentMs) {
-            var data = note.pitch?.data;
-            if (data == null || data.Count == 0) {
-                return 0;
-            }
-            double firstMs = noteStartMs + data[0].X;
-            if (currentMs <= firstMs) {
-                return data[0].Y * 10.0;
-            }
-            for (int i = 0; i < data.Count - 1; ++i) {
-                double x1 = noteStartMs + data[i].X;
-                double x2 = noteStartMs + data[i + 1].X;
-                if (currentMs <= x2) {
-                    if (x2 - x1 < 0.0001) {
-                        return data[i + 1].Y * 10.0;
-                    }
-                    double y = MusicMath.InterpolateShape(x1, x2, data[i].Y, data[i + 1].Y, currentMs, data[i].shape);
-                    return y * 10.0;
-                }
-            }
-            return data[^1].Y * 10.0;
-        }
-
         private static double WaveSample(double wave, double phase, double dt) {
             switch ((int)wave) {
                 case 0:

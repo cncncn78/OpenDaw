@@ -359,7 +359,7 @@ namespace OpenUtau.UiTest {
                 note.SetExpression(project, track, "vel", new float?[] { null });
                 Assert.Null(note.GetExpressionNoteHas(project, track, "vel").Single());
 
-                // Pitch points and drawn curves are available on instrument parts.
+                // Legacy pitch-point/PITD data can still exist in a project; instrument tracks no longer expose or render anchor pitch (see NoteBatchEditPolicy / InstrumentRenderer).
                 note.pitch.snapFirst = false;
                 note.pitch.data.Clear();
                 note.pitch.AddPoint(new PitchPoint(0, 0, PitchPointShape.io));

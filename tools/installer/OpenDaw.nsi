@@ -1,4 +1,4 @@
-﻿; OpenDaw 1.7.9 installer (NSIS 3.10, Modern UI 2)
+﻿; OpenDaw 1.7.10 installer (NSIS 3.10, Modern UI 2)
 ; Per-user install into %LOCALAPPDATA%\Programs\OpenDaw, no administrator rights.
 ; Build from the repository root:
 ;   tools\nsis\nsis-3.10\makensis.exe tools\installer\OpenDaw.nsi
@@ -13,7 +13,7 @@ SetCompressorDictSize 32
 CRCCheck on
 
 !define APP_NAME "OpenDaw"
-!define APP_VERSION "1.7.9"
+!define APP_VERSION "1.7.10"
 !define APP_PUBLISHER "OpenDaw contributors"
 !define APP_EXE "OpenDaw.exe"
 !define APP_ROOT "..\.."
@@ -30,17 +30,17 @@ BrandingText "${APP_NAME} ${APP_VERSION}"
 Icon "${APP_ICON}"
 UninstallIcon "${APP_ICON}"
 
-VIProductVersion "1.7.9.0"
+VIProductVersion "1.7.10.0"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} ${APP_VERSION} Setup"
-VIAddVersionKey /LANG=2052 "FileVersion" "1.7.9.0"
-VIAddVersionKey /LANG=2052 "ProductVersion" "1.7.9"
+VIAddVersionKey /LANG=2052 "FileVersion" "1.7.10.0"
+VIAddVersionKey /LANG=2052 "ProductVersion" "1.7.10"
 VIAddVersionKey /LANG=2052 "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey /LANG=2052 "LegalCopyright" "OpenDaw contributors; third-party components keep their own licenses"
 VIAddVersionKey /LANG=1033 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${APP_NAME} ${APP_VERSION} Setup"
-VIAddVersionKey /LANG=1033 "FileVersion" "1.7.9.0"
-VIAddVersionKey /LANG=1033 "ProductVersion" "1.7.9"
+VIAddVersionKey /LANG=1033 "FileVersion" "1.7.10.0"
+VIAddVersionKey /LANG=1033 "ProductVersion" "1.7.10"
 VIAddVersionKey /LANG=1033 "CompanyName" "${APP_PUBLISHER}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "OpenDaw contributors; third-party components keep their own licenses"
 
