@@ -16,6 +16,9 @@ namespace OpenUtau.Core.Render {
     /// </summary>
     public class InstrumentRenderCacheTest {
         public InstrumentRenderCacheTest() {
+            // These tests use sentinel hashes (1/2) and expect memory-only eviction;
+            // disk persistence is covered separately in InstrumentDiskCacheTest.
+            InstrumentRenderCache.DiskCacheEnabled = false;
             InstrumentRenderCache.Clear();
             InstrumentRenderCache.MaxBytes = InstrumentRenderCache.DefaultMaxBytes;
         }

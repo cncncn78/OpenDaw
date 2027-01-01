@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using K4os.Hash.xxHash;
 using OpenUtau.Core.Ustx;
+using OpenUtau.Core.Util;
 
 namespace OpenUtau.Core.Instruments {
     /// <summary>
@@ -24,8 +26,37 @@ namespace OpenUtau.Core.Instruments {
     /// way that could alter PCM without changing the hashed inputs.
     /// </summary>
     public static class InstrumentRenderCache {
-        public const int HashVersion = 1;
+        // Bumped in 1.7.5: disk cache format + IX state/tempo/ppq/offline render inputs.
+        public const int HashVersion = 2;
         public const long DefaultMaxBytes = 256L * 1024 * 1024;
+        public const long DefaultMaxDiskBytes = 1024L * 1024 * 1024;
+
+        /// <summary>
+        /// Persistent per-part (= per "分片") PCM cache. The in-memory LRU above only
+        /// survives one process; the disk layer lets reopening the app / reloading a
+        /// project reuse rendered instrument audio without re-running VST3/VST2/SF2 or
+        /// built-in synths. Files live in Cache\instrument-pcm and are evicted LRU.
+        /// </summary>
+        public static bool DiskCacheEnabled { get; set; } =
+            Environment.GetEnvironmentVariable("OPENDAW_DISABLE_INSTRUMENT_DISK_CACHE") != "1";
+        private static long maxDiskBytes = DefaultMaxDiskBytes;
+        public static long MaxDiskBytes {
+            get => Interlocked.Read(ref maxDiskBytes);
+            set => Interlocked.Exchange(ref maxDiskBytes, Math.Max(0, value));
+        }
+        public static string DiskDirectory => Path.Combine(PathManager.Inst.CachePath, "instrument-pcm");
+        public static long DiskHits => Interlocked.Read(ref diskHits);
+        public static long DiskWrites => Interlocked.Read(ref diskWrites);
+        private static long diskHits;
+        private static long diskWrites;
+        private sealed class DiskMeta {
+            public int Version { get; set; }
+            public int Channels { get; set; }
+            public double OffsetMs { get; set; }
+            public double DurationMs { get; set; }
+            public int PcmLength { get; set; }
+            public int SampleRate { get; set; }
+        }
 
         private sealed class Entry {
             public InstrumentPartAudio Audio = null!;
@@ -63,6 +94,8 @@ namespace OpenUtau.Core.Instruments {
         public static void ResetStats() {
             Interlocked.Exchange(ref hits, 0);
             Interlocked.Exchange(ref misses, 0);
+            Interlocked.Exchange(ref diskHits, 0);
+            Interlocked.Exchange(ref diskWrites, 0);
         }
 
         /// <summary>
@@ -73,6 +106,8 @@ namespace OpenUtau.Core.Instruments {
         public static ulong ComputeHash(UProject project, UTrack track, UVoicePart part) {
             var sb = new StringBuilder(512);
             sb.Append("odaw-inst-v").Append(HashVersion).Append('\n');
+            // Instrument X state patches use the project end for its render range.
+            sb.Append("sr:").Append(InstrumentRenderer.SampleRate).Append(" end:").Append(project.EndTick).Append('\n');
             sb.Append("id:").Append(track.InstrumentId ?? string.Empty).Append('\n');
             sb.Append("type:").Append((int)track.TrackType).Append('\n');
             sb.Append("flags:").Append(track.InstrumentFlags ?? string.Empty).Append('\n');
@@ -219,19 +254,25 @@ namespace OpenUtau.Core.Instruments {
                     return true;
                 }
             }
+            if (DiskCacheEnabled && TryLoadFromDisk(hash, out audio)) {
+                Interlocked.Increment(ref diskHits);
+                Interlocked.Increment(ref hits);
+                PutMemory(hash, audio);
+                return true;
+            }
             Interlocked.Increment(ref misses);
             audio = null!;
             return false;
         }
 
-        public static void Put(ulong hash, InstrumentPartAudio audio) {
+        private static bool PutMemory(ulong hash, InstrumentPartAudio audio) {
             if (audio == null || audio.Pcm == null || audio.Pcm.Length == 0) {
-                return;
+                return false;
             }
             long bytes = (long)audio.Pcm.Length * sizeof(float);
             long limit = MaxBytes;
             if (bytes > limit || limit <= 0) {
-                return;
+                return false;
             }
             lock (lockObj) {
                 if (entries.TryGetValue(hash, out var old)) {
@@ -251,15 +292,145 @@ namespace OpenUtau.Core.Instruments {
                     }
                 }
             }
+            return true;
         }
 
-        public static void Clear() {
+        public static void Put(ulong hash, InstrumentPartAudio audio) {
+            if (audio == null || audio.Pcm == null || audio.Pcm.Length == 0) {
+                return;
+            }
+            PutMemory(hash, audio);
+            if (DiskCacheEnabled) {
+                TryWriteDisk(hash, audio);
+            }
+        }
+
+        private static string DiskMetaPath(ulong hash) => Path.Combine(DiskDirectory, $"{hash:x16}.json");
+        private static string DiskPcmPath(ulong hash) => Path.Combine(DiskDirectory, $"{hash:x16}.f32");
+
+        private static bool TryLoadFromDisk(ulong hash, out InstrumentPartAudio audio) {
+            audio = null!;
+            try {
+                string metaPath = DiskMetaPath(hash);
+                string pcmPath = DiskPcmPath(hash);
+                if (!File.Exists(metaPath) || !File.Exists(pcmPath)) {
+                    return false;
+                }
+                var meta = JsonSerializer.Deserialize<DiskMeta>(File.ReadAllText(metaPath, Encoding.UTF8));
+                if (meta == null || meta.Version != HashVersion || meta.SampleRate != InstrumentRenderer.SampleRate
+                    || meta.Channels < 1 || meta.PcmLength <= 0) {
+                    return false;
+                }
+                byte[] raw = File.ReadAllBytes(pcmPath);
+                if (raw.Length != meta.PcmLength * sizeof(float) || raw.Length % sizeof(float) != 0) {
+                    return false;
+                }
+                var pcm = new float[raw.Length / sizeof(float)];
+                Buffer.BlockCopy(raw, 0, pcm, 0, raw.Length);
+                audio = new InstrumentPartAudio {
+                    Pcm = pcm,
+                    Channels = meta.Channels,
+                    OffsetMs = meta.OffsetMs,
+                    DurationMs = meta.DurationMs,
+                };
+                return true;
+            } catch {
+                return false;
+            }
+        }
+
+        private static void TryWriteDisk(ulong hash, InstrumentPartAudio audio) {
+            long bytes = (long)audio.Pcm.Length * sizeof(float);
+            long limit = MaxDiskBytes;
+            if (limit <= 0 || bytes > limit) {
+                return;
+            }
+            try {
+                Directory.CreateDirectory(DiskDirectory);
+                string metaPath = DiskMetaPath(hash);
+                string pcmPath = DiskPcmPath(hash);
+                string id = $"{Environment.ProcessId}-{Guid.NewGuid():N}";
+                string pcmTemp = Path.Combine(DiskDirectory, $".{id}.f32.tmp");
+                string metaTemp = Path.Combine(DiskDirectory, $".{id}.json.tmp");
+                byte[] raw = new byte[bytes];
+                Buffer.BlockCopy(audio.Pcm, 0, raw, 0, (int)bytes);
+                File.WriteAllBytes(pcmTemp, raw);
+                var meta = new DiskMeta {
+                    Version = HashVersion,
+                    Channels = audio.Channels,
+                    OffsetMs = audio.OffsetMs,
+                    DurationMs = audio.DurationMs,
+                    PcmLength = audio.Pcm.Length,
+                    SampleRate = InstrumentRenderer.SampleRate,
+                };
+                File.WriteAllText(metaTemp, JsonSerializer.Serialize(meta), Encoding.UTF8);
+                File.Move(pcmTemp, pcmPath, overwrite: true);
+                File.Move(metaTemp, metaPath, overwrite: true);
+                Interlocked.Increment(ref diskWrites);
+                PruneDisk();
+            } catch {
+                // A cache write failure must never fail playback/export.
+            }
+        }
+
+        private static void PruneDisk() {
+            try {
+                if (!Directory.Exists(DiskDirectory)) {
+                    return;
+                }
+                long limit = MaxDiskBytes;
+                var metas = Directory.EnumerateFiles(DiskDirectory, "*.json")
+                    .Select(f => new FileInfo(f))
+                    .OrderBy(f => f.LastWriteTimeUtc)
+                    .ToList();
+                long total = 0;
+                var sizes = new Dictionary<string, (string pcm, long size)>(StringComparer.OrdinalIgnoreCase);
+                foreach (var meta in metas) {
+                    string pcm = Path.ChangeExtension(meta.FullName, ".f32");
+                    long size = (File.Exists(pcm) ? new FileInfo(pcm).Length : 0) + meta.Length;
+                    sizes[meta.FullName] = (pcm, size);
+                    total += size;
+                }
+                foreach (var meta in metas) {
+                    if (total <= limit) {
+                        break;
+                    }
+                    var (pcm, size) = sizes[meta.FullName];
+                    try {
+                        if (File.Exists(pcm)) {
+                            File.Delete(pcm);
+                        }
+                        if (meta.Exists) {
+                            meta.Delete();
+                        }
+                        total -= size;
+                    } catch {
+                    }
+                }
+            } catch {
+            }
+        }
+
+        /// <summary>Clears only the in-memory LRU (used by tests to simulate a process restart).</summary>
+        public static void ClearMemory() {
             lock (lockObj) {
                 entries.Clear();
                 lru.Clear();
                 totalBytes = 0;
             }
+        }
+
+        public static void Clear() {
+            ClearMemory();
             ResetStats();
+            if (DiskCacheEnabled) {
+                try {
+                    if (Directory.Exists(DiskDirectory)) {
+                        Directory.Delete(DiskDirectory, recursive: true);
+                    }
+                } catch {
+                }
+            }
         }
     }
 }
