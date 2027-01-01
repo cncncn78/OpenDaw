@@ -23,6 +23,10 @@ namespace OpenUtau.App {
             // Isolated instrument render worker: a separate process renders one
             // instrument part and exits, so a crashing VST3/VST2/SF2 plug-in cannot
             // take down the editor. Never starts Avalonia/audio/scan/single-instance.
+            if (args.Length >= 2 && args[0] == "--instrument-worker-server") {
+                OpenUtau.Core.Instruments.InstrumentRenderWorker.RunServer(args[1]);
+                return;
+            }
             if (args.Length >= 2 && args[0] == "--instrument-worker") {
                 OpenUtau.Core.Instruments.InstrumentRenderWorker.Run(args[1]);
                 return;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -272,7 +272,7 @@ namespace OpenUtau.Core.Instruments {
         // bundles that ship no moduleinfo. Results are cached per path+stamp; probes
         // run in parallel and scanning waits at most ProbeTimeoutMs so a plug-in
         // that hangs while loading can never stall the instrument list.
-        private const int Vst3ProbeTimeoutMs = 1500;
+        private const int Vst3ProbeTimeoutMs = 5000;
         private static readonly ConcurrentDictionary<string, Vst3AttributeResult> vst3AttributeCache =
             new ConcurrentDictionary<string, Vst3AttributeResult>(StringComparer.OrdinalIgnoreCase);
         private static readonly ConcurrentDictionary<string, Task<Vst3AttributeResult>> vst3AttributeTasks =
@@ -885,3 +885,4 @@ namespace OpenUtau.Core.Instruments {
         }
     }
 }
+

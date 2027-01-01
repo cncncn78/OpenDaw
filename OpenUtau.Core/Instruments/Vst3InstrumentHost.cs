@@ -335,12 +335,20 @@ namespace OpenUtau.Core.Instruments {
                 if (shift.HasValue) {
                     tuningCents += shift.Value * 100f;
                 }
+                // ppqPosition is the host tempo/beat context of a VST3 event. Some
+                // tempo-aware instruments (e.g. Instrument X) use it to align their
+                // internal transport; leaving it at 0 made them run at a wrong BPM.
+                double quarter = Math.Max(1, project.resolution);
+                double onPpq = (part.position + note.position) / quarter;
+                double offPpq = (part.position + note.End) / quarter;
                 var on = EventFactory.CreateNoteOnEvent(pitch, vel, channel: 0, busIndex: 0, sampleOffset: 0, noteId: noteId);
                 on.flags = 1; // kIsLive; required by some plug-ins to accept the event.
                 on.noteOn.tuning = tuningCents;
+                on.ppqPosition = onPpq;
                 events.Add((onSample, on));
                 var off = EventFactory.CreateNoteOffEvent(pitch, 0f, channel: 0, busIndex: 0, sampleOffset: 0, noteId: noteId);
                 off.flags = 1;
+                off.ppqPosition = offPpq;
                 events.Add((offSample, off));
                 ++noteId;
             }
@@ -358,6 +366,13 @@ namespace OpenUtau.Core.Instruments {
             if (mpd.SymbolicSampleSize != (int)SymbolicSampleSizes.Sample32) {
                 Log.Warning("VST3 {Name} uses a non-float32 processing mode; hosting it is not supported.", Name);
                 return false;
+            }
+            // This host is used for offline instrument rendering (pre-render / export),
+            // not for the realtime audio callback. Tell the plug-in so it can use its
+            // offline/non-realtime path and avoid realtime safety throttling.
+            try {
+                mpd.ProcessMode = 2; // kOffline
+            } catch {
             }
             var automationLanes = InstrumentAutomation.BuildLanes(automation);
             int eventIndex = 0;
@@ -465,6 +480,21 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
+        /// <summary>
+        /// Applies host project timing/expansion state for plug-ins that keep their
+        /// own project inside the VST3 state (Instrument X). No-op for other plug-ins.
+        /// </summary>
+        public bool ApplyInstrumentState(UProject project, UTrack track) {
+            if (!InstrumentXSupport.IsInstrumentXTrack(track)) {
+                return false;
+            }
+            bool applied = InstrumentXSupport.TryApplyState(plugin, project, track, SampleRate);
+            if (!applied) {
+                Log.Warning("Could not apply Instrument X state for {Name}; rendering with the plug-in's current state.", Name);
+            }
+            return applied;
+        }
+
         /// <summary>Lists editable native parameters (hidden/read-only/program-change/bypass entries are skipped).</summary>
         public List<InstrumentParameterInfo> GetParameters() {
             var list = new List<InstrumentParameterInfo>();
@@ -484,6 +514,12 @@ namespace OpenUtau.Core.Instruments {
                 string title = (info.Title ?? string.Empty).Trim();
                 string shortTitle = (info.ShortTitle ?? string.Empty).Trim();
                 string name = title.Length > 0 ? title : shortTitle.Length > 0 ? shortTitle : $"Parameter {info.Id}";
+                // Instrument X exposes thousands of MIDI-CC pseudo parameters; they are
+                // MIDI input mappings, not playable synth parameters, and would make the
+                // properties dialog far too heavy. Keep real plug-in parameters only.
+                if (name.StartsWith("MIDI CC ", StringComparison.OrdinalIgnoreCase)) {
+                    continue;
+                }
                 list.Add(new InstrumentParameterInfo {
                     Id = info.Id.ToString(CultureInfo.InvariantCulture),
                     NumericId = info.Id,
@@ -619,6 +655,7 @@ namespace OpenUtau.Core.Instruments {
                 }
                 try {
                     host.SetParameters(track.InstrumentParams, instrument);
+                    host.ApplyInstrumentState(project, track);
                     if (!host.Render(project, part, instrument, out var pcm, out int frames, out double offsetMs, track.InstrumentAutomation)) {
                         return false;
                     }

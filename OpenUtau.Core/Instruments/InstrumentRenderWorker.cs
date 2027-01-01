@@ -88,6 +88,84 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
+        /// <summary>
+        /// Persistent worker mode used by one render pass: loads the snapshot once and
+        /// renders every request sent as a JSON line on stdin. Reusing the worker (and
+        /// the loaded project) avoids paying process startup + snapshot YAML parse for
+        /// every instrument part, which dominated render latency on heavy projects.
+        /// If a native crash kills the worker, the main process marks only that part
+        /// failed and starts a fresh worker for the following parts.
+        /// </summary>
+        public static void RunServer(string snapshotPath) {
+            UProject project;
+            try {
+                string text = File.ReadAllText(snapshotPath, Encoding.UTF8);
+                project = Yaml.DefaultDeserializer.Deserialize<UProject>(text)
+                    ?? throw new InvalidOperationException("could not load project snapshot");
+                project.AfterLoad();
+                project.ValidateFull();
+            } catch (Exception e) {
+                try { Console.Error.WriteLine("instrument worker server: " + e); } catch { }
+                return;
+            }
+            string? line;
+            while ((line = Console.In.ReadLine()) != null) {
+                if (string.IsNullOrWhiteSpace(line)) {
+                    continue;
+                }
+                InstrumentRenderRequest? request = null;
+                string responsePath = string.Empty;
+                try {
+                    request = JsonSerializer.Deserialize<InstrumentRenderRequest>(line);
+                    if (request == null) {
+                        throw new InvalidOperationException("empty worker request");
+                    }
+                    responsePath = request.ResponsePath;
+                    RenderOne(project, request);
+                } catch (Exception e) {
+                    try {
+                        string rp = !string.IsNullOrEmpty(responsePath) ? responsePath : (request?.ResponsePath ?? string.Empty);
+                        WriteResponse(rp, new InstrumentRenderResponse { Ok = false, Error = e.ToString() });
+                    } catch {
+                    }
+                }
+                try {
+                    Console.Out.WriteLine("done");
+                    Console.Out.Flush();
+                } catch {
+                    break;
+                }
+            }
+        }
+
+        private static void RenderOne(UProject project, InstrumentRenderRequest request) {
+            if (request.TrackNo < 0 || request.TrackNo >= project.tracks.Count) {
+                throw new InvalidOperationException("track not found in snapshot");
+            }
+            var track = project.tracks[request.TrackNo];
+            var candidates = project.parts.OfType<UVoicePart>()
+                .Where(p => p.trackNo == request.TrackNo && p.position == request.Position)
+                .ToList();
+            if (candidates.Count == 0) {
+                throw new InvalidOperationException("part not found in snapshot");
+            }
+            var part = candidates.FirstOrDefault(p => string.Equals(p.name, request.PartName, StringComparison.Ordinal))
+                ?? candidates[0];
+            if (!InstrumentRenderer.TryRenderPart(project, track, part, out var audio)) {
+                WriteResponse(request.ResponsePath, new InstrumentRenderResponse { Ok = false, Error = "renderer returned false" });
+                return;
+            }
+            var bytes = new byte[audio.Pcm.Length * sizeof(float)];
+            Buffer.BlockCopy(audio.Pcm, 0, bytes, 0, bytes.Length);
+            File.WriteAllBytes(request.PcmPath, bytes);
+            WriteResponse(request.ResponsePath, new InstrumentRenderResponse {
+                Ok = true,
+                Channels = audio.Channels,
+                OffsetMs = audio.OffsetMs,
+                DurationMs = audio.DurationMs,
+            });
+        }
+
         private static void WriteResponse(string path, InstrumentRenderResponse response) {
             if (string.IsNullOrEmpty(path)) {
                 return;
@@ -119,6 +197,10 @@ namespace OpenUtau.Core.Instruments {
         private readonly string workerExe;
         private readonly string snapshotPath;
         private readonly string workDir;
+        private Process? workerProcess;
+        private StreamWriter? workerInput;
+        private Task? workerOutTask;
+        private Task? workerErrTask;
         private bool disposed;
 
         /// <summary>Set OPENDAW_INSTRUMENT_WORKER to a build of OpenDaw.exe to test isolation.</summary>
@@ -198,41 +280,38 @@ namespace OpenUtau.Core.Instruments {
                     PcmPath = pcmPath,
                     ResponsePath = responsePath,
                 };
-                File.WriteAllText(requestPath, JsonSerializer.Serialize(request), Encoding.UTF8);
                 Interlocked.Increment(ref workerRenderCount);
-                var psi = new ProcessStartInfo {
-                    FileName = workerExe,
-                    Arguments = $"--instrument-worker \"{requestPath}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    WorkingDirectory = Path.GetDirectoryName(workerExe) ?? AppContext.BaseDirectory,
-                };
-                using var process = Process.Start(psi);
-                if (process == null) {
+                if (!EnsureWorker()) {
                     Log.Warning("Instrument worker did not start for track {Track}.", trackNo);
                     return false;
                 }
-                // Drain native VST stdout/stderr so the child never blocks on a full pipe.
-                var outTask = process.StandardOutput.ReadToEndAsync();
-                var errTask = process.StandardError.ReadToEndAsync();
-                bool exited = process.WaitForExit(180000);
-                if (!exited) {
-                    try {
-                        process.Kill(entireProcessTree: true);
-                    } catch {
-                    }
-                    Log.Warning("Instrument worker timed out for track {Track}; marking part failed.", trackNo);
+                try {
+                    workerInput!.WriteLine(JsonSerializer.Serialize(request));
+                    workerInput.Flush();
+                } catch (Exception e) {
+                    Log.Warning(e, "Instrument worker input failed for track {Track}; marking part failed.", trackNo);
+                    StopWorker();
                     return false;
                 }
-                try {
-                    Task.WhenAll(outTask, errTask).Wait(2000);
-                } catch {
+                // Drain native VST stdout/stderr so the child never blocks on a full pipe.
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (!File.Exists(responsePath)) {
+                    if (workerProcess == null || workerProcess.HasExited) {
+                        break;
+                    }
+                    if (sw.ElapsedMilliseconds >= 180000) {
+                        Log.Warning("Instrument worker timed out for track {Track}; marking part failed.", trackNo);
+                        StopWorker();
+                        return false;
+                    }
+                    Thread.Sleep(10);
                 }
                 if (!File.Exists(responsePath)) {
+                    int code = -1;
+                    try { code = workerProcess?.ExitCode ?? -1; } catch { }
+                    StopWorker();
                     Log.Warning("Instrument worker exited without a response for track {Track} (exit {Code}); the plug-in may have crashed. Main process keeps running.",
-                        trackNo, process.ExitCode);
+                        trackNo, code);
                     return false;
                 }
                 var response = JsonSerializer.Deserialize<InstrumentRenderResponse>(File.ReadAllText(responsePath, Encoding.UTF8));
@@ -271,11 +350,74 @@ namespace OpenUtau.Core.Instruments {
             }
         }
 
+        private bool EnsureWorker() {
+            if (workerProcess != null && !workerProcess.HasExited) {
+                return workerInput != null;
+            }
+            StopWorker();
+            try {
+                var psi = new ProcessStartInfo {
+                    FileName = workerExe,
+                    Arguments = $"--instrument-worker-server \"{snapshotPath}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WorkingDirectory = Path.GetDirectoryName(workerExe) ?? AppContext.BaseDirectory,
+                };
+                workerProcess = Process.Start(psi);
+                if (workerProcess == null) {
+                    return false;
+                }
+                workerInput = workerProcess.StandardInput;
+                workerInput.AutoFlush = true;
+                workerOutTask = workerProcess.StandardOutput.ReadToEndAsync();
+                workerErrTask = workerProcess.StandardError.ReadToEndAsync();
+                return true;
+            } catch (Exception e) {
+                Log.Warning(e, "Could not start instrument worker server; parts in this pass will be marked failed.");
+                StopWorker();
+                return false;
+            }
+        }
+
+        private void StopWorker() {
+            try {
+                workerInput?.Close();
+            } catch {
+            }
+            workerInput = null;
+            var process = workerProcess;
+            workerProcess = null;
+            if (process != null) {
+                try {
+                    if (!process.HasExited) {
+                        if (!process.WaitForExit(1000)) {
+                            process.Kill(entireProcessTree: true);
+                        }
+                    }
+                } catch {
+                }
+                try {
+                    process.Dispose();
+                } catch {
+                }
+            }
+            try {
+                Task.WhenAll(workerOutTask ?? Task.CompletedTask, workerErrTask ?? Task.CompletedTask).Wait(1000);
+            } catch {
+            }
+            workerOutTask = null;
+            workerErrTask = null;
+        }
+
         public void Dispose() {
             if (disposed) {
                 return;
             }
             disposed = true;
+            StopWorker();
             try {
                 if (File.Exists(snapshotPath)) {
                     File.Delete(snapshotPath);

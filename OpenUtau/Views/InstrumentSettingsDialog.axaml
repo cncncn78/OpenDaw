@@ -75,6 +75,12 @@
 
           <TextBlock Text="{DynamicResource dialogs.trackproperties.instrument}" FontSize="15" FontWeight="SemiBold" Margin="0,4,0,0"/>
           <ComboBox HorizontalAlignment="Stretch" ItemsSource="{Binding Instruments}" SelectedItem="{Binding Instrument, Mode=TwoWay}"/>
+          <StackPanel IsVisible="{Binding IsInstrumentX}" Spacing="3" Margin="0,4,0,0">
+            <TextBlock Text="Instrument X timbre / 音色（已安装的乐器扩展）" FontSize="11" Opacity="0.78"/>
+            <ComboBox HorizontalAlignment="Stretch" IsEnabled="{Binding HasInstrumentXExpansions}"
+                      ItemsSource="{Binding InstrumentXExpansions}" SelectedItem="{Binding SelectedInstrumentXPreset, Mode=TwoWay}"/>
+            <TextBlock Text="Instrument X 为预渲染乐器：OpenDaw 会把工程 BPM/拍号、采样率与所选扩展写入其插件状态，并在渲染前同步。修改后重新播放/导出即可切换音色。" TextWrapping="Wrap" FontSize="10" Opacity="0.65"/>
+          </StackPanel>
           <StackPanel IsVisible="{Binding IsSoundFont}" Spacing="3" Margin="0,4,0,0">
             <TextBlock Text="SoundFont preset (bank:patch)" FontSize="11" Opacity="0.78"/>
             <ComboBox HorizontalAlignment="Stretch" IsEnabled="{Binding HasPresets}"

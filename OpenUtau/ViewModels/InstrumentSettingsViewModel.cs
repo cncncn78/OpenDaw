@@ -40,6 +40,14 @@ namespace OpenUtau.App.ViewModels {
         public bool HasPresets => Presets.Count > 0;
         [Reactive] public partial SoundFontPresetInfo? SelectedPreset { get; set; }
 
+        /// <summary>Installed Instrument X expansions. Instrument X keeps its own project
+        /// state inside the plug-in and does not play host MIDI; the chosen expansion is
+        /// stored in UTrack.InstrumentPreset and applied to the state before rendering.</summary>
+        public ObservableCollection<string> InstrumentXExpansions { get; } = new ObservableCollection<string>();
+        public bool IsInstrumentX => Instrument != null && OpenUtau.Core.Instruments.InstrumentXSupport.IsInstrumentX(Instrument);
+        public bool HasInstrumentXExpansions => InstrumentXExpansions.Count > 0;
+        [Reactive] public partial string? SelectedInstrumentXPreset { get; set; }
+
         public string InstrumentName => Instrument.Name;
         public string InstrumentBadge => Instrument.SourceTypeLabel;
         public string InstrumentSource => Instrument.SourceTypeDisplay;
@@ -181,6 +189,19 @@ namespace OpenUtau.App.ViewModels {
         private void LoadPresets() {
             Presets.Clear();
             SelectedPreset = null;
+            InstrumentXExpansions.Clear();
+            SelectedInstrumentXPreset = null;
+            if (Instrument != null && Instrument.SourceType == InstrumentSourceType.VST3 && OpenUtau.Core.Instruments.InstrumentXSupport.IsInstrumentX(Instrument)) {
+                foreach (var expansion in OpenUtau.Core.Instruments.InstrumentXSupport.ListInstalledExpansions()) {
+                    InstrumentXExpansions.Add(expansion);
+                }
+                bool useStored = string.Equals(Instrument.Id, originalInstrumentId, StringComparison.Ordinal);
+                if (useStored && !string.IsNullOrEmpty(originalPreset)) {
+                    SelectedInstrumentXPreset = InstrumentXExpansions.FirstOrDefault(e => string.Equals(e, originalPreset, StringComparison.OrdinalIgnoreCase));
+                }
+                SelectedInstrumentXPreset ??= OpenUtau.Core.Instruments.InstrumentXSupport.DefaultExpansion(InstrumentXExpansions)
+                    ?? InstrumentXExpansions.FirstOrDefault();
+            }
             if (Instrument != null && Instrument.SourceType == InstrumentSourceType.SoundFont) {
                 foreach (var preset in SoundFontBundleInspector.ListPresets(Instrument.Path)) {
                     Presets.Add(preset);
@@ -193,6 +214,8 @@ namespace OpenUtau.App.ViewModels {
             }
             this.RaisePropertyChanged(nameof(IsSoundFont));
             this.RaisePropertyChanged(nameof(HasPresets));
+            this.RaisePropertyChanged(nameof(IsInstrumentX));
+            this.RaisePropertyChanged(nameof(HasInstrumentXExpansions));
         }
 
         private readonly string originalInstrumentId;
@@ -260,6 +283,8 @@ namespace OpenUtau.App.ViewModels {
             this.RaisePropertyChanged(nameof(IsPlayable));
             this.RaisePropertyChanged(nameof(IsSoundFont));
             this.RaisePropertyChanged(nameof(HasPresets));
+            this.RaisePropertyChanged(nameof(IsInstrumentX));
+            this.RaisePropertyChanged(nameof(HasInstrumentXExpansions));
             this.RaisePropertyChanged(nameof(DefaultFlagsHint));
             this.RaisePropertyChanged(nameof(CurvesHint));
             this.RaisePropertyChanged(nameof(CurvesList));
@@ -356,9 +381,12 @@ namespace OpenUtau.App.ViewModels {
                 parametersChanged = instrumentChanged;
             }
 
-            string newPreset = IsSoundFont && SelectedPreset != null ? SelectedPreset.Id : string.Empty;
+            bool isInstrumentX = IsInstrumentX;
+            string newPreset = IsSoundFont && SelectedPreset != null
+                ? SelectedPreset.Id
+                : isInstrumentX ? (SelectedInstrumentXPreset ?? string.Empty) : string.Empty;
             string oldPreset = Track.InstrumentPreset ?? string.Empty;
-            bool presetChanged = instrumentChanged || (IsSoundFont && !string.Equals(newPreset, oldPreset, StringComparison.Ordinal));
+            bool presetChanged = instrumentChanged || ((IsSoundFont || isInstrumentX) && !string.Equals(newPreset, oldPreset, StringComparison.Ordinal));
 
             if (!typeChanged && !flagsChanged && !nameChanged && !colorChanged && !volumeChanged && !panChanged
                 && !instrumentChanged && !parametersChanged && !presetChanged) {
